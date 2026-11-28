@@ -1,0 +1,1121 @@
+"use strict";
+/* Clippo – site de révision. Tout reste dans ton navigateur (localStorage), aucun compte. */
+const START_HASH = location.hash; // gardé tel quel : un lien de fiches reçu commence par #code=
+const $ = (id) => document.getElementById(id);
+const DAY = 864e5;
+const pad2 = (n) => String(n).padStart(2, "0");
+const isoOf = (d) => d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate());
+const validIso = (s) => /^\d{4}-\d{2}-\d{2}$/.test(String(s || ""));
+const dayDiff = (iso) => { const t = new Date(); t.setHours(0, 0, 0, 0); return Math.round((new Date(iso + "T00:00:00") - t) / DAY); };
+const store = {
+  get(k, fb) { try { const v = JSON.parse(localStorage.getItem(k) || "null"); return v == null ? fb : v; } catch { return fb; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* stockage plein ou bloqué */ } }
+};
+const uidOf = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+function dateLabel(iso) {
+  if (!iso) return { label: "Sans date", cls: "none", rank: 9e3 };
+  const diff = dayDiff(iso), d = new Date(iso + "T00:00:00");
+  const nice = d.toLocaleDateString("fr-FR", { weekday: "short", day: "numeric", month: "short" });
+  if (diff < 0) return { label: "En retard · " + nice, cls: "late", rank: diff };
+  if (diff === 0) return { label: "Aujourd'hui", cls: "today", rank: 0 };
+  if (diff === 1) return { label: "Demain", cls: "soon", rank: 1 };
+  return { label: diff <= 6 ? nice : nice + " (dans " + diff + " j)", cls: diff <= 3 ? "soon" : "", rank: diff };
+}
+
+/* ---------- Navigation ---------- */
+const PANELS = ["home", "revsheet", "revquiz", "flash", "tasks", "exams", "pomo", "backup"];
+const refreshers = {}; // id -> fonction appelée à l'ouverture de l'onglet
+function openTab(id, push) {
+  if (!PANELS.includes(id)) id = "home";
+  document.querySelectorAll(".panel").forEach((p) => p.classList.toggle("active", p.id === id));
+  document.querySelectorAll(".nav-tab").forEach((b) => { const on = b.dataset.tab === id; b.classList.toggle("active", on); if (on) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current"); });
+  const act = document.querySelector(".nav-tab.active");
+  if (act && act.scrollIntoView) { try { act.scrollIntoView({ block: "nearest", inline: "center" }); } catch { /* ignoré */ } }
+  if (push !== false && location.hash !== "#/" + id) { try { history.pushState(null, "", "#/" + id); } catch { /* ignoré */ } }
+  window.scrollTo(0, 0);
+  const t = document.querySelector(".nav-tab.active");
+  document.title = (id === "home" ? "Clippo – Révise mieux, sans compte" : (t ? t.textContent.replace(/^\S+\s/, "") : "") + " – Clippo");
+  if (refreshers[id]) refreshers[id]();
+}
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-tab],[data-go]");
+  if (!b) return;
+  e.preventDefault();
+  openTab(b.dataset.tab || b.dataset.go);
+});
+window.addEventListener("popstate", () => { const m = location.hash.match(/^#\/([a-z]+)/); openTab(m ? m[1] : "home", false); });
+
+/* ---------- Outils de texte partagés (flashcards + quiz) ---------- */
+function fcNorm(s) { return String(s).toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, " ").trim(); }
+function fcDist(a, b) {
+  if (a === b) return 0;
+  const m = a.length, n = b.length; if (!m) return n; if (!n) return m;
+  let prev = Array.from({ length: n + 1 }, (_, i) => i);
+  for (let i = 1; i <= m; i++) {
+    const cur = [i];
+    for (let j = 1; j <= n; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    prev = cur;
+  }
+  return prev[n];
+}
+function fcIsRight(expected, given) {
+  const e = fcNorm(expected), g = fcNorm(given);
+  if (!g) return false;
+  if (e === g) return true;
+  const tol = e.length >= 9 ? 2 : e.length >= 5 ? 1 : 0;
+  return fcDist(e, g) <= tol;
+}
+
+/* ---------- Flashcards ---------- */
+const FC_MAX = 400, FC_KEY = "clippo_flashcards", FC_GAP = [0, 0, 1, 3, 7, 14]; // jours avant la prochaine révision selon la boîte (1 à 5)
+let fcCards = (store.get(FC_KEY, []) || []).filter((c) => c && typeof c.q === "string" && typeof c.a === "string").slice(0, FC_MAX).map((c) => ({
+  id: String(c.id || uidOf()), q: c.q.slice(0, 300), a: c.a.slice(0, 500), deck: String(c.deck || "Général").slice(0, 30),
+  box: Math.min(5, Math.max(1, parseInt(c.box, 10) || 1)), due: Number(c.due) || 0, star: !!c.star
+}));
+function fcSave() { store.set(FC_KEY, fcCards); }
+let fcQueue = [], fcShown = false, fcDeckSel = "";
+function fcDecks() { return [...new Set(fcCards.map((c) => c.deck))].sort((a, b) => a.localeCompare(b, "fr")); }
+function fcDueCount() { const now = Date.now(); return fcCards.filter((c) => c.due <= now).length; }
+function fcBuildQueue() {
+  const now = Date.now();
+  fcQueue = fcCards.filter((c) => (!fcDeckSel || c.deck === fcDeckSel) && c.due <= now).sort(() => Math.random() - 0.5);
+}
+function fcRender() {
+  const sel = $("fcDeck"); if (!sel) return;
+  const decks = fcDecks();
+  if (fcDeckSel && !decks.includes(fcDeckSel)) fcDeckSel = "";
+  sel.innerHTML = "";
+  const all = document.createElement("option"); all.value = ""; all.textContent = "Tous les paquets (" + fcCards.length + ")"; sel.appendChild(all);
+  decks.forEach((d) => { const o = document.createElement("option"); o.value = d; o.textContent = d + " (" + fcCards.filter((c) => c.deck === d).length + ")"; sel.appendChild(o); });
+  sel.value = fcDeckSel;
+  const dl = $("fcDecks"); dl.innerHTML = ""; decks.forEach((d) => { const o = document.createElement("option"); o.value = d; dl.appendChild(o); });
+  const inDeck = fcCards.filter((c) => !fcDeckSel || c.deck === fcDeckSel);
+  const now = Date.now(), due = inDeck.filter((c) => c.due <= now).length, mastered = inDeck.filter((c) => c.box >= 4).length;
+  $("fcStats").textContent = inDeck.length ? due + " à réviser · " + mastered + " bien maîtrisée" + (mastered > 1 ? "s" : "") + " · " + inDeck.length + " au total" : "";
+  fcBuildQueue(); fcShown = false; fcShowCard();
+  const list = $("fcList"); list.innerHTML = "";
+  $("fcListSum").textContent = "📋 Toutes les cartes (" + inDeck.length + ")";
+  inDeck.slice().reverse().forEach((c) => {
+    const row = document.createElement("div"); row.className = "fc-row";
+    const t = document.createElement("div"); t.className = "fc-row-t";
+    const q = document.createElement("b"); q.textContent = c.q; const a = document.createElement("span"); a.textContent = c.a; const m = document.createElement("small"); m.textContent = c.deck + " · boîte " + c.box + "/5";
+    t.append(q, a, m);
+    const del = document.createElement("button"); del.type = "button"; del.className = "icon-x"; del.setAttribute("aria-label", "Supprimer la carte"); del.textContent = "×";
+    del.addEventListener("click", () => { fcCards = fcCards.filter((x) => x !== c); fcSave(); fcRender(); renderHome(); });
+    row.append(t, del); list.appendChild(row);
+  });
+}
+function fcShowCard() {
+  const card = $("fcCard"), c = fcQueue[0];
+  $("fcAnswerBtns").hidden = true;
+  if (!fcCards.length) { card.hidden = true; $("fcEmpty").hidden = false; $("fcEmpty").textContent = "Aucune carte pour l'instant. Ajoute-en ci-dessous, ou envoie tes erreurs du Quiz ici."; return; }
+  if (!c) { card.hidden = true; $("fcEmpty").hidden = false; $("fcEmpty").textContent = "🎉 Plus rien à réviser pour aujourd'hui dans ce paquet. Reviens demain !"; return; }
+  $("fcEmpty").hidden = true; card.hidden = false; card.classList.remove("flipped");
+  $("fcFront").textContent = c.q; $("fcBack").textContent = c.a;
+  $("fcLeft").textContent = fcQueue.length + " carte" + (fcQueue.length > 1 ? "s" : "") + " restante" + (fcQueue.length > 1 ? "s" : "");
+}
+function fcFlip() {
+  if (!fcQueue[0]) return;
+  fcShown = !fcShown; $("fcCard").classList.toggle("flipped", fcShown); $("fcAnswerBtns").hidden = !fcShown;
+}
+function fcAnswer(good) {
+  const c = fcQueue.shift(); if (!c) return;
+  if (good) { c.box = Math.min(5, c.box + 1); c.due = Date.now() + FC_GAP[c.box] * DAY; if (FC_GAP[c.box] === 0) c.due = Date.now() + 10 * 60 * 1000; }
+  else { c.box = 1; c.due = 0; fcQueue.push(c); }
+  fcSave(); fcShown = false;
+  const inDeck = fcCards.filter((x) => !fcDeckSel || x.deck === fcDeckSel), now = Date.now();
+  $("fcStats").textContent = inDeck.filter((x) => x.due <= now).length + " à réviser · " + inDeck.filter((x) => x.box >= 4).length + " bien maîtrisées · " + inDeck.length + " au total";
+  fcShowCard(); renderHome();
+}
+(() => {
+  if (!$("flash")) return;
+  $("fcDeck").addEventListener("change", (e) => { fcDeckSel = e.target.value; fcRender(); });
+  $("fcCard").addEventListener("click", fcFlip);
+  $("fcAgain").addEventListener("click", () => fcAnswer(false));
+  $("fcGood").addEventListener("click", () => fcAnswer(true));
+  $("fcAdd").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const q = $("fcQ").value.trim(), a = $("fcA").value.trim(), d = $("fcDeckIn").value.trim() || fcDeckSel || "Général";
+    if (!q || !a) { ($("fcQ").value.trim() ? $("fcA") : $("fcQ")).focus(); return; }
+    if (fcCards.length >= FC_MAX) { $("fcMsg").textContent = "Limite de " + FC_MAX + " cartes atteinte."; return; }
+    fcCards.push({ id: uidOf(), q: q.slice(0, 300), a: a.slice(0, 500), deck: d.slice(0, 30), box: 1, due: 0, star: false });
+    fcSave(); $("fcQ").value = ""; $("fcA").value = ""; $("fcMsg").textContent = "✅ Carte ajoutée."; fcDeckSel = d.slice(0, 30); fcRender(); renderHome(); $("fcQ").focus();
+  });
+  $("fcImport").addEventListener("click", () => {
+    const d = $("fcDeckIn").value.trim() || fcDeckSel || "Général";
+    let n = 0;
+    $("fcBulk").value.split(/\r?\n/).forEach((line) => {
+      const m = line.match(/^(.+?)\s*(?:;|\t| - | — | : )\s*(.+)$/);
+      if (m && fcCards.length < FC_MAX) { fcCards.push({ id: uidOf(), q: m[1].trim().slice(0, 300), a: m[2].trim().slice(0, 500), deck: d.slice(0, 30), box: 1, due: 0, star: false }); n++; }
+    });
+    $("fcMsg").textContent = n ? "✅ " + n + " carte" + (n > 1 ? "s" : "") + " importée" + (n > 1 ? "s" : "") + "." : "Aucune ligne reconnue : écris « question ; réponse » sur chaque ligne.";
+    if (n) { $("fcBulk").value = ""; fcSave(); fcDeckSel = d.slice(0, 30); fcRender(); renderHome(); }
+  });
+  $("fcReset").addEventListener("click", () => { fcCards.forEach((c) => { if (!fcDeckSel || c.deck === fcDeckSel) { c.box = 1; c.due = 0; } }); fcSave(); fcRender(); renderHome(); });
+  document.addEventListener("keydown", (e) => {
+    if (!$("flash").classList.contains("active") || /INPUT|TEXTAREA|SELECT/.test((e.target.tagName || ""))) return;
+    if (e.key === " " || e.key === "Enter") { if (e.target.tagName === "BUTTON") return; e.preventDefault(); fcFlip(); }
+    else if (fcShown && (e.key === "ArrowLeft" || e.key === "1")) fcAnswer(false);
+    else if (fcShown && (e.key === "ArrowRight" || e.key === "2")) fcAnswer(true);
+  });
+  refreshers.flash = fcRender;
+  fcRender();
+})();
+
+// ---------- Fiches de révision ----------
+(() => {
+  const panel = $("revsheet");
+  if (!panel) return;
+  const KEY = "clippo_revsheets", MAX = 30;
+  const body = $("rfBody"), title = $("rfTitle"), sheet = $("rfSheet"), msg = $("rfMsg");
+  const TEXT_COLORS = ["#1b2340", "#d62828", "#f77f00", "#2a9d4a", "#1d5fd6", "#7b3fe4", "#e0409a"];
+  const HL_COLORS = ["#fff176", "#ffd6a5", "#ffadc8", "#b9f6ca", "#a7e0ff", "#d7c4ff"];
+  const SYMS = {
+    "Maths": "± × ÷ √ ∞ ≠ ≤ ≥ ≈ ≡ π ∑ ∫ ∆ ° ² ³ ⁿ ½ ¼ ¾ % ‰ ∈ ∉ ⊂ ∪ ∩ ∅ ∀ ∃ ∴ ∵ α β γ δ θ λ μ σ φ ω Ω",
+    "Flèches": "→ ← ↑ ↓ ↔ ↕ ⇒ ⇐ ⇔ ⇨ ➜ ➤ ➔ ↩ ↪ ↗ ↘ ↙ ↖ ⟶ ⟵ ⟷ ⤴ ⤵ ▶ ◀ ▲ ▼",
+    "Marques": "✓ ✔ ✗ ✘ ★ ☆ ✦ ✧ ❤ ♥ ♦ ♣ ♠ ● ○ ■ □ ◆ ◇ ① ② ③ ④ ⑤ ⑥ ⑦ ⑧ ⑨ ⑩ ❶ ❷ ❸ © ® ™ § ¶ † ‡ № ☎ ✎ ✂ ✉ ☀ ☁ ☂ ☘ ♻ ⚑ ⚐ ♪ ♫",
+    "Révisions": "📌 📍 📚 📖 📝 ✏️ 🖍️ 🖊️ 💡 ⚠️ ❗ ❓ ✅ ❌ ⭐ 🌟 🔥 🎯 🧠 ⏰ ⏳ 📅 🔍 🏆 🥇 🔑 📊 📈 📉 💯 ➕ ➖ ✖️ ➗ 🔢 🧮 📐 📏 ☑️ 🔔 🚀 📎 🗂️ 📋 🔖 💬 👀 ✨",
+    "Matières": "🧪 ⚗️ 🔬 🧬 🔭 ⚛️ 🌍 🗺️ 🌋 🌱 🌳 🐾 🦠 🧲 ⚡ 🔋 💻 ⌨️ 🖥️ 📡 🏛️ ⚖️ 📜 🏺 ⚔️ 👑 🇫🇷 🇬🇧 🇪🇸 🇩🇪 🎨 🎭 🎵 🎼 🎸 ⚽ 🏀 🏃 🥗 ❤️‍🩹 🫀 🦴 💰 🏦 🛒 📰",
+    "Humeur": "😀 😃 😄 😅 😂 🙂 😉 😍 🤩 😎 🤓 🤔 🧐 😬 😱 😴 😭 😤 🥳 🤯 💪 👍 👎 👏 🙌 🙏 👋 🎉 🍀 🌈 ❤️ 💙 💜 💚 💛 🧡"
+  };
+  const BOXES = {
+    def: ["rf-b-def", "📘 Définition"], imp: ["rf-b-imp", "⚠️ Important"], tip: ["rf-b-tip", "💡 Astuce"], ex: ["rf-b-ex", "✏️ Exemple"]
+  };
+  const STARTER = `<h2>📌 Mon premier titre</h2><p>Écris ton cours ici. <b>Sélectionne</b> un mot pour le <span style="background-color:#fff176">surligner</span>, le <span style="text-decoration-line:underline;text-decoration-style:wavy;text-decoration-color:#e0409a;text-decoration-thickness:2px;text-underline-offset:3px">souligner</span> ou changer sa <span style="font-family:Caveat;font-size:x-large">police</span>.</p><div class="rf-box rf-b-def"><b>📘 Définition</b><br>Un bloc coloré pour les mots à retenir.</div><p><br></p><ul><li>Ajoute des symboles : → ✔ ★ ≠ √</li><li>Et des émojis : 🧠 💡 ✅</li></ul>`;
+
+  let data = { cur: "", list: [] }, saved = null, timer = 0;
+  const uid = () => "f" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+  const say = (t, err) => { msg.textContent = t; msg.classList.toggle("error", !!err); };
+
+  // ---- Nettoyage du HTML (liste blanche) : protège aussi les données importées par la sauvegarde ----
+  const OK_TAGS = new Set(["DIV", "SPAN", "P", "BR", "B", "I", "U", "S", "STRIKE", "STRONG", "EM", "FONT", "H1", "H2", "H3", "UL", "OL", "LI", "MARK", "SUB", "SUP", "BLOCKQUOTE"]);
+  const DROP = new Set(["SCRIPT", "STYLE", "IFRAME", "OBJECT", "EMBED", "TEMPLATE", "NOSCRIPT", "TEXTAREA", "SVG", "MATH", "LINK", "META", "TITLE", "HEAD"]);
+  const OK_CSS = new Set(["color", "background-color", "background", "font-family", "font-size", "font-weight", "font-style", "text-decoration", "text-decoration-line", "text-decoration-style", "text-decoration-color", "text-decoration-thickness", "text-underline-offset", "text-align", "border", "border-radius", "padding", "letter-spacing"]);
+  function cleanStyle(st) {
+    return String(st).split(";").map((d) => d.trim()).filter((d) => {
+      const i = d.indexOf(":");
+      if (i < 1) return false;
+      const prop = d.slice(0, i).trim().toLowerCase(), val = d.slice(i + 1).toLowerCase();
+      return OK_CSS.has(prop) && !/url\(|expression|@import|\\|<|javascript/.test(val);
+    }).join("; ");
+  }
+  function clean(html) {
+    const doc = new DOMParser().parseFromString("<body>" + String(html) + "</body>", "text/html");
+    const out = document.createElement("div");
+    const walk = (src, dst) => {
+      src.childNodes.forEach((n) => {
+        if (n.nodeType === 3) { dst.appendChild(document.createTextNode(n.nodeValue)); return; }
+        if (n.nodeType !== 1) return;
+        if (DROP.has(n.tagName.toUpperCase())) return;
+        if (!OK_TAGS.has(n.tagName)) { walk(n, dst); return; }
+        const el = document.createElement(n.tagName.toLowerCase());
+        const st = n.getAttribute("style"); if (st) { const c = cleanStyle(st); if (c) el.setAttribute("style", c); }
+        const cl = n.getAttribute("class"); if (cl && /^rf-[\w-]+( rf-[\w-]+)*$/.test(cl)) el.setAttribute("class", cl);
+        if (n.tagName === "FONT") {
+          const col = n.getAttribute("color"), face = n.getAttribute("face"), size = n.getAttribute("size");
+          if (col && /^#?[\w]{3,20}$/.test(col)) el.setAttribute("color", col);
+          if (face && /^[\w ,'"-]{1,60}$/.test(face)) el.setAttribute("face", face);
+          if (size && /^[1-7]$/.test(size)) el.setAttribute("size", size);
+        }
+        walk(n, el); dst.appendChild(el);
+      });
+    };
+    walk(doc.body, out);
+    return out.innerHTML;
+  }
+
+  // ---- Données ----
+  function persist() { try { localStorage.setItem(KEY, JSON.stringify(data)); return true; } catch { return false; } }
+  function cur() { return data.list.find((f) => f.id === data.cur) || data.list[0]; }
+  function blank(t) { return { id: uid(), title: t || "Nouvelle fiche", html: "<p><br></p>", bg: "white", orient: "portrait" }; }
+  function load() {
+    try {
+      const d = JSON.parse(localStorage.getItem(KEY) || "null");
+      if (d && Array.isArray(d.list)) {
+        data.list = d.list.filter((f) => f && typeof f.html === "string").slice(0, MAX).map((f) => ({
+          id: String(f.id || uid()), title: String(f.title || "").slice(0, 80), html: clean(f.html),
+          bg: ["white", "cream", "ruled", "grid", "pink", "blue", "green", "yellow", "dark"].includes(f.bg) ? f.bg : "white",
+          orient: f.orient === "landscape" ? "landscape" : "portrait"
+        }));
+        data.cur = String(d.cur || "");
+      }
+    } catch { /* données par défaut */ }
+    if (!data.list.length) { const f = blank("Ma première fiche"); f.html = STARTER; data.list = [f]; }
+    if (!data.list.some((f) => f.id === data.cur)) data.cur = data.list[0].id;
+  }
+  function grab() { // écrit l'état de l'écran dans la fiche courante
+    const f = cur(); if (!f) return;
+    f.title = title.textContent.replace(/\s+/g, " ").trim().slice(0, 80);
+    f.html = clean(body.innerHTML);
+    f.bg = $("rfBg").value; f.orient = $("rfOrient").value;
+  }
+  function saveNow() { clearTimeout(timer); grab(); renderSel(); say(persist() ? "Enregistré." : "Enregistrement impossible : le stockage du navigateur est plein ou bloqué.", !persist()); }
+  function changed() { clearTimeout(timer); say("…"); timer = setTimeout(saveNow, 500); }
+
+  function pageRule(o) {
+    let st = $("rfPage");
+    if (!st) { st = document.createElement("style"); st.id = "rfPage"; document.head.appendChild(st); }
+    st.textContent = `@page { size: A4 ${o}; margin: 0; }`;
+  }
+  function show(f) {
+    data.cur = f.id;
+    title.textContent = f.title; body.innerHTML = f.html || "<p><br></p>";
+    $("rfBg").value = f.bg; $("rfOrient").value = f.orient;
+    sheet.dataset.bg = f.bg; sheet.classList.toggle("land", f.orient === "landscape"); pageRule(f.orient);
+    renderSel(); saved = null;
+  }
+  function renderSel() {
+    const sel = $("rfSel"); sel.textContent = "";
+    data.list.forEach((f) => { const o = document.createElement("option"); o.value = f.id; o.textContent = f.title || "Fiche sans titre"; sel.appendChild(o); });
+    sel.value = data.cur;
+  }
+  $("rfSel").addEventListener("change", (e) => { saveNow(); const f = data.list.find((x) => x.id === e.target.value); if (f) { show(f); persist(); } });
+  $("rfNew").addEventListener("click", () => {
+    saveNow();
+    if (data.list.length >= MAX) { say(`Limite de ${MAX} fiches atteinte.`, true); return; }
+    const f = blank(); data.list.push(f); show(f); persist(); title.focus();
+  });
+  $("rfDel").addEventListener("click", () => {
+    if (!confirm("Supprimer cette fiche ?")) return;
+    data.list = data.list.filter((f) => f.id !== data.cur);
+    if (!data.list.length) data.list = [blank("Ma fiche")];
+    show(data.list[0]); persist(); say("Fiche supprimée.");
+  });
+  // ---- Pont pour l'envoi vers le téléphone (code ou lien) ----
+  window.clippoSheets = {
+    list() { grab(); persist(); return data.list.map((f) => ({ id: f.id, title: f.title, html: f.html, bg: f.bg, orient: f.orient })); },
+    add(arr) {
+      grab();
+      const plain = (h) => { const d = document.createElement("div"); d.innerHTML = h; return d.textContent.replace(/\s+/g, " ").trim(); };
+      // la fiche d'exemple jamais modifiée laisse sa place aux fiches reçues
+      if (arr.length && data.list.length === 1 && data.list[0].title === "Ma première fiche" && plain(data.list[0].html).includes("Écris ton cours ici")) data.list = [];
+      let n = 0, last = null;
+      arr.forEach((s) => {
+        if (!s || typeof s.html !== "string" || data.list.length >= MAX) return;
+        const html = clean(s.html), title = String(s.title || "").slice(0, 80);
+        if (data.list.some((f) => f.title === title && plain(f.html) === plain(html))) return; // déjà là
+        last = {
+          id: uid(), title, html,
+          bg: ["white", "cream", "ruled", "grid", "pink", "blue", "green", "yellow", "dark"].includes(s.bg) ? s.bg : "white",
+          orient: s.orient === "landscape" ? "landscape" : "portrait"
+        };
+        data.list.push(last); n += 1;
+      });
+      if (last) { show(last); persist(); }
+      return n;
+    }
+  };
+
+  $("rfBg").addEventListener("change", (e) => { sheet.dataset.bg = e.target.value; changed(); });
+  $("rfOrient").addEventListener("change", (e) => { sheet.classList.toggle("land", e.target.value === "landscape"); pageRule(e.target.value); changed(); });
+
+  // ---- Sélection et commandes ----
+  document.addEventListener("selectionchange", () => {
+    const s = getSelection();
+    if (s.rangeCount && body.contains(s.anchorNode) && body.contains(s.focusNode)) saved = s.getRangeAt(0).cloneRange();
+  });
+  function restore() {
+    body.focus({ preventScroll: true });
+    const s = getSelection();
+    s.removeAllRanges();
+    if (saved && body.contains(saved.commonAncestorContainer)) s.addRange(saved);
+    else { const r = document.createRange(); r.selectNodeContents(body); r.collapse(false); s.addRange(r); }
+  }
+  function exec(cmd, val) {
+    restore();
+    try { document.execCommand("styleWithCSS", false, true); } catch { /* ignoré */ }
+    document.execCommand(cmd, false, val);
+    changed();
+  }
+  const needText = () => { const s = getSelection(); if (!s.rangeCount || s.isCollapsed) { say("Sélectionne d'abord du texte dans ta fiche.", true); return false; } return true; };
+
+  // Les boutons ne volent pas la sélection
+  $("rfBar").addEventListener("mousedown", (e) => { if (e.target.closest("button")) e.preventDefault(); });
+  $("rfBar").querySelectorAll("[data-cmd]").forEach((b) => b.addEventListener("click", () => exec(b.dataset.cmd)));
+  $("rfFont").addEventListener("change", (e) => { if (e.target.value) { restore(); if (needText()) exec("fontName", e.target.value); else { exec("fontName", e.target.value); } } e.target.value = ""; });
+  $("rfSize").addEventListener("change", (e) => { if (e.target.value) exec("fontSize", e.target.value); e.target.value = ""; });
+  $("rfBlock").addEventListener("change", (e) => { if (e.target.value) exec("formatBlock", "<" + e.target.value + ">"); e.target.value = ""; });
+
+  const mkSw = (host, colors, fn, label) => {
+    colors.forEach((c) => {
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "rf-sw"; b.style.background = c; b.setAttribute("aria-label", label + " " + c); b.title = label;
+      b.addEventListener("click", () => fn(c)); host.appendChild(b);
+    });
+  };
+  mkSw($("rfColors"), TEXT_COLORS, (c) => exec("foreColor", c), "Couleur du texte");
+  mkSw($("rfHl"), HL_COLORS, (c) => exec("hiliteColor", c), "Surligner en");
+  $("rfColor").addEventListener("input", (e) => exec("foreColor", e.target.value));
+  $("rfHlOff").addEventListener("click", () => exec("hiliteColor", "transparent"));
+
+  // Soulignement stylé et encadré : on enveloppe la sélection (action annulable avec ↶)
+  function wrapSel(style) {
+    restore();
+    if (!needText()) return;
+    const r = getSelection().getRangeAt(0), tmp = document.createElement("div");
+    tmp.appendChild(r.cloneContents());
+    document.execCommand("insertHTML", false, `<span style="${style}">${tmp.innerHTML}</span>`);
+    changed();
+  }
+  $("rfUlBtn").addEventListener("click", () => wrapSel(`text-decoration-line:underline;text-decoration-style:${$("rfUl").value};text-decoration-color:${$("rfUlColor").value};text-decoration-thickness:2px;text-underline-offset:3px`));
+  $("rfBox").addEventListener("click", () => wrapSel(`border:2px solid ${$("rfUlColor").value};border-radius:6px;padding:0 4px`));
+
+  // Blocs colorés
+  $("rfBar").querySelectorAll("[data-box]").forEach((b) => b.addEventListener("click", () => {
+    const [cls, label] = BOXES[b.dataset.box];
+    restore();
+    document.execCommand("insertHTML", false, `<div class="rf-box ${cls}"><b>${label}</b><br>Écris ici…</div><p><br></p>`);
+    changed();
+  }));
+
+  // Symboles et émojis
+  let catName = "Révisions";
+  function renderSyms() {
+    const cats = $("rfCats"), grid = $("rfSyms");
+    cats.textContent = ""; grid.textContent = "";
+    Object.keys(SYMS).forEach((k) => {
+      const b = document.createElement("button");
+      b.type = "button"; b.textContent = k; b.className = k === catName ? "active" : ""; b.setAttribute("role", "tab"); b.setAttribute("aria-selected", String(k === catName));
+      b.addEventListener("click", () => { catName = k; renderSyms(); });
+      cats.appendChild(b);
+    });
+    SYMS[catName].split(" ").forEach((s) => {
+      const b = document.createElement("button");
+      b.type = "button"; b.textContent = s; b.setAttribute("aria-label", "Insérer " + s);
+      b.addEventListener("mousedown", (e) => e.preventDefault());
+      b.addEventListener("click", () => { restore(); document.execCommand("insertText", false, s); changed(); });
+      grid.appendChild(b);
+    });
+  }
+
+  // Saisie : titre sur une ligne, collage en texte brut, pas de glisser-déposer de contenu externe
+  title.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); body.focus(); } });
+  const plain = (e) => { e.preventDefault(); const t = (e.clipboardData || window.clipboardData).getData("text/plain"); document.execCommand("insertText", false, e.target === title ? t.replace(/\s+/g, " ") : t); };
+  title.addEventListener("paste", plain); body.addEventListener("paste", plain);
+  body.addEventListener("drop", (e) => e.preventDefault()); title.addEventListener("drop", (e) => e.preventDefault());
+  body.addEventListener("input", changed); title.addEventListener("input", changed);
+  window.addEventListener("pagehide", () => { if (window.__restoring) return; try { grab(); persist(); } catch { /* ignoré */ } });
+
+  // PDF : on imprime uniquement la fiche (règles @media print dans le CSS)
+  $("rfPdf").addEventListener("click", () => {
+    saveNow();
+    const old = document.title;
+    document.title = (title.textContent.trim() || "Fiche de révision") + " - Clippo";
+    const back = () => { document.title = old; window.removeEventListener("afterprint", back); };
+    window.addEventListener("afterprint", back);
+    setTimeout(() => { window.print(); }, 60);
+  });
+
+  load(); show(cur()); renderSyms(); say("");
+  if (window.innerWidth < 700) { const d = panel.querySelector(".rf-sym"); if (d) d.open = false; }
+})();
+
+
+// ---------- Envoyer les fiches sur le téléphone ----------
+(() => {
+  const box = $("rfSend");
+  if (!box) return;
+  const PRE = "CLP1-", MAX_CODE = 3000000, MAX_OUT = 6000000;
+  const msg = $("txMsg"), say = (t, err) => { msg.textContent = t; msg.classList.toggle("error", !!err); };
+  const toB64 = (bytes) => {
+    let s = "";
+    for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  };
+  const fromB64 = (str) => {
+    const s = str.replace(/-/g, "+").replace(/_/g, "/");
+    const bin = atob(s + "=".repeat((4 - (s.length % 4)) % 4));
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  };
+  async function squeeze(bytes) {
+    return new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new CompressionStream("deflate-raw"))).arrayBuffer());
+  }
+  async function inflate(bytes) {
+    const reader = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate-raw")).getReader();
+    const parts = []; let total = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.length;
+      if (total > MAX_OUT) { reader.cancel(); throw new Error("big"); }
+      parts.push(value);
+    }
+    const all = new Uint8Array(total); let o = 0;
+    parts.forEach((p) => { all.set(p, o); o += p.length; });
+    return all;
+  }
+  async function encode(sheets) {
+    const bytes = new TextEncoder().encode(JSON.stringify({ v: 1, s: sheets.map((f) => ({ t: f.title, h: f.html, b: f.bg, o: f.orient })) }));
+    if ("CompressionStream" in window) return PRE + "z" + toB64(await squeeze(bytes));
+    return PRE + "r" + toB64(bytes);
+  }
+  async function decode(code) {
+    let c = String(code).trim();
+    const k = c.indexOf("code=");
+    if (k >= 0) c = c.slice(k + 5);
+    c = c.replace(/\s+/g, "");
+    if (c.length > MAX_CODE || !c.startsWith(PRE)) throw new Error("fmt");
+    const kind = c[PRE.length], raw = fromB64(c.slice(PRE.length + 1));
+    let bytes;
+    if (kind === "z") { if (!("DecompressionStream" in window)) throw new Error("nodec"); bytes = await inflate(raw); }
+    else if (kind === "r") bytes = raw;
+    else throw new Error("fmt");
+    const d = JSON.parse(new TextDecoder().decode(bytes));
+    if (!d || !Array.isArray(d.s)) throw new Error("fmt");
+    return d.s.slice(0, 30).map((x) => ({ title: x && x.t, html: x && x.h, bg: x && x.b, orient: x && x.o })).filter((x) => typeof x.html === "string");
+  }
+  async function copy(text, ok) {
+    try { await navigator.clipboard.writeText(text); say(ok); }
+    catch { const t = $("txCode"); t.focus(); t.select(); say("Sélectionné : fais « Copier » sur ton téléphone ou ton clavier."); }
+  }
+
+  // lecture des fiches : via le pont, sinon directement dans le stockage
+  function allSheets() {
+    if (window.clippoSheets) return window.clippoSheets.list();
+    try { window.dispatchEvent(new Event("pagehide")); } catch { /* ignoré */ }
+    const d = JSON.parse(localStorage.getItem("clippo_revsheets") || "null");
+    return d && Array.isArray(d.list) ? d.list.filter((f) => f && typeof f.html === "string") : [];
+  }
+  let link = "";
+  $("txMake").addEventListener("click", async () => {
+    try {
+      const all = allSheets();
+      const selEl = $("rfSel"), cur = selEl ? selEl.value : (all[0] && all[0].id);
+      const sheets = $("txScope").value === "all" ? all : all.filter((f) => f.id === cur);
+      if (!sheets.length) { say("Aucune fiche à envoyer.", true); return; }
+      const code = await encode(sheets);
+      link = location.origin + location.pathname + "#code=" + code;
+      $("txCode").value = code; $("txOut").hidden = false;
+      $("txCopyLink").hidden = link.length > 8000;
+      say(sheets.length + " fiche" + (sheets.length > 1 ? "s" : "") + " prête" + (sheets.length > 1 ? "s" : "") + " ! " + (link.length > 8000 ? "Le lien serait trop long : envoie le code." : "Copie le lien ou le code."));
+    } catch (e) { say("Impossible de créer le code (" + ((e && e.message) || "erreur") + ").", true); }
+  });
+  $("txCopyCode").addEventListener("click", () => copy($("txCode").value, "Code copié ✅"));
+  $("txCopyLink").addEventListener("click", () => copy(link, "Lien copié ✅"));
+
+  async function doImport(code, fromLink) {
+    try {
+      const sheets = await decode(code);
+      if (!sheets.length) throw new Error("fmt");
+      if (!window.clippoSheets) throw new Error("bridge");
+      const n = window.clippoSheets.add(sheets);
+      box.open = true;
+      say(n ? "✅ " + n + " fiche" + (n > 1 ? "s ajoutées" : " ajoutée") + " sur cet appareil." : "Ces fiches sont déjà sur cet appareil.");
+      if (fromLink) openTab("revsheet");
+      return true;
+    } catch (e) {
+      box.open = true;
+      say(e && e.message === "bridge" ? "Mise à jour incomplète : le bloc « Pont » (étape 2) manque dans app.js." : e && e.message === "nodec" ? "Ton navigateur est trop ancien pour lire ce code." : "Code invalide : copie-le en entier, depuis « CLP1- » jusqu'à la fin.", true);
+      return false;
+    }
+  }
+  $("txImport").addEventListener("click", async () => { if (await doImport($("txIn").value, false)) $("txIn").value = ""; });
+
+  // lien reçu : #code=CLP1-…
+  const startHash = typeof START_HASH === "string" ? START_HASH : location.hash;
+  if (startHash.startsWith("#code=")) doImport(startHash.slice(1), true);
+})();
+
+// ---------- Quiz de révision ----------
+(() => {
+  const panel = $("revquiz");
+  if (!panel) return;
+  const SRC_KEY = "clippo_revsheets", STAT_KEY = "clippo_quizstats";
+  const sel = $("rqSel"), info = $("rqInfo"), best = $("rqBest");
+  const setup = $("rqSetup"), play = $("rqPlay"), end = $("rqEnd");
+  const optsBox = $("rqOpts"), freeBox = $("rqFree"), input = $("rqIn"), fb = $("rqFb");
+  const nextBtn = $("rqNext"), forceBtn = $("rqForce"), checkBtn = $("rqCheck");
+  let mode = "mix", count = 10, facts = [], quiz = [], qi = 0, results = [], answered = false, lastLen = 0, lastSet = null;
+
+  const STOP = new Set("le la les un une des du de d l et ou mais donc or ni car que qui quoi dont ou au aux ce cet cette ces se sa son ses leur leurs en dans sur sous par pour avec sans est sont etre a ont avoir il elle ils elles on nous vous je tu y ne pas plus tres aussi comme quand lorsque si alors cela ca ceci c s n m t qu the of and to in is are".split(" "));
+  const LABELS = new Set(["exemple", "exemples", "ex", "astuce", "important", "definition", "remarque", "note", "attention", "a retenir", "retenir", "rappel", "conseil", "formule", "propriete", "regle"]);
+  const PRON = new Set(["il", "elle", "ils", "elles", "on", "ce", "cela", "ca", "ceci", "nous", "je", "tu", "vous", "c", "ici", "cette", "ces", "cet"]);
+  const norm = (s) => (typeof fcNorm === "function" ? fcNorm(s) : s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, " ").trim());
+  const shuffle = (a) => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+  const clean = (s) => s.replace(/[\p{Extended_Pictographic}️‍]/gu, "").replace(/\s+/g, " ").trim();
+  const lead = (s) => s.replace(/^[^\p{L}\p{N}«"(]+/u, "").trim();
+  const clip = (s, n) => (s.length > n ? s.slice(0, n - 1).trimEnd() + "…" : s);
+  const words = (s) => s.split(/\s+/).filter(Boolean);
+  function say(el, msg) { el.textContent = msg; }
+
+  // ----- lecture des fiches -----
+  function readSheets() {
+    try {
+      const d = JSON.parse(localStorage.getItem(SRC_KEY) || "null");
+      if (d && Array.isArray(d.list)) return { cur: d.cur, list: d.list.filter((x) => x && typeof x.html === "string") };
+    } catch { /* ignoré */ }
+    return { cur: null, list: [] };
+  }
+  function flush() { try { window.dispatchEvent(new Event("pagehide")); } catch { /* ignoré */ } }
+
+  // ----- HTML de la fiche -> lignes avec mots mis en valeur -----
+  function toLines(html) {
+    const doc = new DOMParser().parseFromString(html || "", "text/html");
+    const lines = [];
+    let cur = null;
+    const open = (box) => { cur = { t: "", em: [], box: box || null, head: false }; lines.push(cur); };
+    const isEm = (el) => {
+      const tag = el.tagName, st = el.getAttribute("style") || "";
+      return tag === "B" || tag === "STRONG" || tag === "U" || tag === "MARK" || /background/i.test(st) || /underline/i.test(st) || /border/i.test(st);
+    };
+    const walk = (node, box, em) => {
+      if (node.nodeType === 3) {
+        if (!cur) open(box);
+        const t = node.nodeValue.replace(/\s+/g, " ");
+        if (em && t.trim()) { const last = cur.em[cur.em.length - 1]; if (cur._emOpen) cur.em[cur.em.length - 1] += t; else cur.em.push(t); cur._emOpen = true; } else if (t.trim()) cur._emOpen = false;
+        cur.t += t; return;
+      }
+      if (node.nodeType !== 1) return;
+      const tag = node.tagName;
+      if (tag === "BR") { cur = null; return; }
+      if (tag === "SCRIPT" || tag === "STYLE") return;
+      const block = /^(DIV|P|LI|H1|H2|H3|H4|UL|OL|BLOCKQUOTE|TABLE|TR)$/.test(tag);
+      let b = box;
+      if (node.classList && node.classList.contains("rf-box")) b = node.classList.contains("rf-b-def") ? "def" : "box";
+      if (block) cur = null;
+      if (/^H[1-4]$/.test(tag)) { open(b); cur.head = true; }
+      const e = em || isEm(node);
+      node.childNodes.forEach((c) => { if (c.nodeType === 1 && /^(BR)$/.test(c.tagName)) cur = null; else walk(c, b, e); });
+      if (block) cur = null;
+    };
+    walk(doc.body, null, false);
+    return lines.map((l) => {
+      const t = clean(lead(l.t));
+      const ems = l.em.map((x) => clean(x)).filter((x) => x.length >= 2);
+      return { t, em: ems, box: l.box, head: l.head };
+    }).filter((l) => l.t.length > 1);
+  }
+
+  // ----- lignes -> faits (définitions et phrases à trous) -----
+  function extract(html) {
+    const lines = toLines(html), out = [], seen = new Set(), weak = [];
+    const add = (f, arr) => { const k = norm(f.type === "def" ? f.term : f.text); if (!k || seen.has(k)) return; seen.add(k); (arr || out).push(f); };
+    lines.forEach((l) => {
+      const t = l.t;
+      if (LABELS.has(norm(t))) return;
+      let m = t.match(/^(.{3,60}?)\s*(?::|=|→|➜|⇒|—|–| - )\s*(.{6,})$/u);
+      if (m) {
+        const term = clean(lead(m[1])), def = m[2].trim();
+        if (term && !LABELS.has(norm(term)) && words(term).length <= 7 && /\p{L}/u.test(term) && (words(def).length >= 2 || def.length >= 8) && !/^\d+$/.test(term)) {
+          add({ type: "def", term, def, src: t }); return;
+        }
+        if (LABELS.has(norm(term)) && def.length >= 12) { // « Exemple : … » ne donne pas de question de définition
+          if (words(def).length >= 5) addCloze(def, [], weak);
+          return;
+        }
+      }
+      m = t.match(/^(.{2,50}?)\s+(?:est|sont|désigne|désignent|signifie|correspond à|représente|se définit comme|c'est)\s+(.{8,})$/iu);
+      if (m && !l.head) {
+        const term = clean(m[1]), wc = words(term).length;
+        if (wc <= 4 && !PRON.has(norm(term).split(" ")[0]) && term.length >= 3 && (l.box === "def" || wc <= 3 || l.em.some((e) => norm(term).includes(norm(e))))) {
+          add({ type: "def", term, def: m[2].trim(), src: t }); return;
+        }
+      }
+      if (l.head || words(t).length < 5) return;
+      addCloze(t, l.em, weak);
+    });
+    function addCloze(text, ems, arr) {
+      const cand = ems.filter((e) => words(e).length <= 4 && e.length <= 40 && norm(e) !== norm(text) && text.includes(e));
+      if (cand.length) { const a = cand[0]; add({ type: "cloze", text: text.replace(a, "_____"), answer: a, src: text }); return; }
+      const ws = words(text).map((w) => w.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "")).filter((w) => w.length >= 6 && !STOP.has(norm(w)));
+      if (ws.length && words(text).length >= 6) {
+        const a = ws.sort((x, y) => y.length - x.length)[0];
+        add({ type: "cloze", text: text.replace(a, "_____"), answer: a, src: text, weak: true }, arr);
+      }
+    }
+    return out.concat(weak).slice(0, 80);
+  }
+
+  // ----- fabrication des questions -----
+  function pickDistractors(correct, pool, n, like) {
+    const key = norm(correct), seenK = new Set([key]), res = [];
+    const sorted = shuffle(pool).sort((a, b) => Math.abs(a.length - like) - Math.abs(b.length - like) + (Math.random() - 0.5) * 6);
+    for (const p of sorted) { const k = norm(p); if (!k || seenK.has(k)) continue; seenK.add(k); res.push(p); if (res.length >= n) break; }
+    return res;
+  }
+  function build(factsPool, n, qmode) {
+    const terms = [], defs = [];
+    factsPool.forEach((f) => { if (f.type === "def") { terms.push(f.term); defs.push(f.def); } else terms.push(f.answer); });
+    const chosen = shuffle(factsPool.filter((f) => !f.weak)).concat(shuffle(factsPool.filter((f) => f.weak)));
+    const pickN = n > 0 ? Math.min(n, chosen.length) : chosen.length;
+    const list = shuffle(chosen.slice(0, pickN));
+    return list.map((f) => {
+      let kind = qmode === "mcq" ? "mcq" : qmode === "free" ? "free" : (Math.random() < 0.5 ? "mcq" : "free");
+      if (f.type === "def") {
+        const dir = Math.random() < 0.5 ? "td" : "dt"; // terme -> définition, ou définition -> terme
+        if (dir === "td") {
+          const q = { kind, f, prompt: "Quelle est la définition de « " + f.term + " » ?", sub: "Définition", expected: f.def, grade: "kw" };
+          if (kind === "mcq") {
+            const d = pickDistractors(f.def, defs, 3, f.def.length);
+            if (d.length < 1) { q.kind = "free"; } else { q.options = shuffle([f.def, ...d]); }
+          }
+          return q;
+        }
+        const q = { kind, f, prompt: "De quoi parle-t-on ?  « " + clip(f.def, 220) + " »", sub: "Retrouve le mot", expected: f.term, grade: "exact" };
+        if (kind === "mcq") {
+          const d = pickDistractors(f.term, terms, 3, f.term.length);
+          if (d.length < 1) q.kind = "free"; else q.options = shuffle([f.term, ...d]);
+        }
+        return q;
+      }
+      const q = { kind, f, prompt: f.text, sub: "Complète la phrase", expected: f.answer, grade: "exact" };
+      if (kind === "mcq") {
+        const d = pickDistractors(f.answer, terms, 3, f.answer.length);
+        if (d.length < 1) q.kind = "free"; else q.options = shuffle([f.answer, ...d]);
+      }
+      return q;
+    });
+  }
+
+  // ----- correction -----
+  function keywords(s) { return [...new Set(norm(s).split(" ").filter((w) => w.length >= 4 && !STOP.has(w)))]; }
+  function grade(q, given) {
+    const g = norm(given);
+    if (!g) return { ok: false, near: false };
+    if (q.grade === "exact") {
+      const ok = fcIsRight(q.expected, given) || (norm(q.expected).length >= 4 && ` ${g} `.includes(` ${norm(q.expected)} `) && g.split(" ").length <= norm(q.expected).split(" ").length + 2);
+      return { ok, near: false };
+    }
+    const kw = keywords(q.expected);
+    if (!kw.length) return { ok: fcIsRight(q.expected, given), near: false };
+    const hit = kw.filter((w) => g.includes(w.length > 6 ? w.slice(0, w.length - 2) : w)).length, r = hit / kw.length;
+    return { ok: r >= 0.6, near: r >= 0.35 && r < 0.6 };
+  }
+
+  // ----- écrans -----
+  function show(which) { setup.hidden = which !== "setup"; play.hidden = which !== "play"; end.hidden = which !== "end"; }
+  function fiche() { const d = readSheets(); return d.list.find((x) => x.id === sel.value) || d.list[0] || null; }
+  function stats() { try { const d = JSON.parse(localStorage.getItem(STAT_KEY) || "{}"); return d && typeof d === "object" ? d : {}; } catch { return {}; } }
+  function saveStat(id, pct) {
+    const d = stats(); const s = d[id] || { best: 0, plays: 0 };
+    s.plays += 1; s.best = Math.max(s.best, pct); s.last = pct; d[id] = s;
+    try { localStorage.setItem(STAT_KEY, JSON.stringify(d)); } catch { /* ignoré */ }
+  }
+
+  function refresh() {
+    flush();
+    const d = readSheets(), keep = sel.value;
+    sel.innerHTML = "";
+    d.list.forEach((x, i) => { const o = document.createElement("option"); o.value = x.id; o.textContent = (x.title || "").trim() || "Fiche " + (i + 1); sel.appendChild(o); });
+    const want = lastSet || keep || d.cur;
+    if (want && d.list.some((x) => x.id === want)) sel.value = want;
+    lastSet = null;
+    if (!d.list.length) { info.textContent = "Tu n'as pas encore de fiche. Crée-en une dans l'onglet « Fiches de révision »."; info.className = "rq-info warn"; $("rqStart").disabled = true; best.textContent = ""; return; }
+    updateInfo();
+  }
+  function updateInfo() {
+    const f = fiche();
+    facts = f ? extract(f.html) : [];
+    const strong = facts.filter((x) => !x.weak).length;
+    $("rqStart").disabled = facts.length < 1;
+    if (!facts.length) {
+      info.className = "rq-info warn";
+      info.textContent = "Cette fiche est trop courte pour faire un quiz. Écris quelques phrases ou des définitions (« Mot : explication ») dans l'onglet « Fiches de révision ».";
+    } else {
+      info.className = "rq-info";
+      info.textContent = "📚 " + facts.length + " question" + (facts.length > 1 ? "s" : "") + " possible" + (facts.length > 1 ? "s" : "") + " sur cette fiche" + (strong < facts.length ? " (dont " + (facts.length - strong) + " plus libre" + (facts.length - strong > 1 ? "s" : "") + ")" : "") + ".";
+    }
+    const st = f ? stats()[f.id] : null;
+    best.textContent = st ? "🏅 Meilleur score : " + st.best + " %  ·  Dernier : " + st.last + " %  ·  " + st.plays + " partie" + (st.plays > 1 ? "s" : "") : "";
+  }
+
+  function start(questions) {
+    quiz = questions; qi = 0; results = [];
+    if (!quiz.length) return;
+    show("play"); renderQ();
+  }
+  function renderQ() {
+    const q = quiz[qi]; answered = false;
+    $("rqCnt").textContent = "Question " + (qi + 1) + " / " + quiz.length;
+    $("rqScore").textContent = results.filter((r) => r.ok).length + " juste" + (results.filter((r) => r.ok).length > 1 ? "s" : "");
+    $("rqBarFill").style.width = (qi / quiz.length) * 100 + "%";
+    $("rqKind").textContent = (q.kind === "mcq" ? "🔘 QCM · " : "✍️ Réponse libre · ") + q.sub;
+    $("rqQ").textContent = q.prompt;
+    fb.hidden = true; fb.className = "rq-fb"; fb.textContent = "";
+    nextBtn.hidden = true; forceBtn.hidden = true;
+    optsBox.innerHTML = "";
+    if (q.kind === "mcq") {
+      freeBox.hidden = true; optsBox.hidden = false;
+      q.options.forEach((o, i) => {
+        const b = document.createElement("button");
+        b.type = "button"; b.className = "rq-opt"; b.dataset.i = String(i);
+        const k = document.createElement("kbd"); k.textContent = String(i + 1);
+        const sp = document.createElement("span"); sp.textContent = o;
+        b.append(k, sp);
+        b.addEventListener("click", () => pickOpt(i));
+        optsBox.appendChild(b);
+      });
+    } else {
+      optsBox.hidden = true; freeBox.hidden = false;
+      input.value = ""; input.disabled = false; checkBtn.disabled = false;
+      setTimeout(() => { try { input.focus({ preventScroll: true }); } catch { /* ignoré */ } }, 30);
+    }
+  }
+  function record(q, given, ok, near) {
+    answered = true;
+    results.push({ q, given, ok });
+    const good = ok;
+    fb.hidden = false;
+    fb.className = "rq-fb " + (good ? "ok" : near ? "near" : "ko");
+    fb.textContent = "";
+    const h = document.createElement("strong");
+    h.textContent = good ? "✅ Bonne réponse !" : near ? "🟡 Presque !" : "❌ Raté";
+    fb.appendChild(h);
+    if (!good) {
+      const p = document.createElement("span"); p.textContent = "Réponse attendue : " + q.expected; fb.appendChild(p);
+      forceBtn.hidden = q.kind === "mcq";
+    }
+    if (q.f && q.f.src && q.f.src !== q.expected) { const s = document.createElement("small"); s.textContent = "Dans ta fiche : " + clip(q.f.src, 200); fb.appendChild(s); }
+    $("rqScore").textContent = results.filter((r) => r.ok).length + " juste" + (results.filter((r) => r.ok).length > 1 ? "s" : "");
+    $("rqBarFill").style.width = ((qi + 1) / quiz.length) * 100 + "%";
+    nextBtn.hidden = false; nextBtn.textContent = qi + 1 >= quiz.length ? "Voir mon score 🏁" : "Suivante →";
+    setTimeout(() => { try { nextBtn.focus({ preventScroll: true }); } catch { /* ignoré */ } }, 30);
+  }
+  function pickOpt(i) {
+    if (answered) return;
+    const q = quiz[qi], right = q.options.indexOf(q.expected);
+    optsBox.querySelectorAll(".rq-opt").forEach((b, k) => { b.disabled = true; b.classList.toggle("right", k === right); b.classList.toggle("wrong", k === i && k !== right); });
+    record(q, q.options[i], i === right, false);
+  }
+  function submitFree() {
+    if (answered) return;
+    const q = quiz[qi], given = input.value.trim();
+    if (!given) { input.focus(); return; }
+    input.disabled = true; checkBtn.disabled = true;
+    const g = grade(q, given);
+    record(q, given, g.ok, g.near);
+  }
+  function next() {
+    if (!answered) return;
+    if (qi + 1 >= quiz.length) return finish();
+    qi += 1; renderQ();
+  }
+  function finish() {
+    const ok = results.filter((r) => r.ok).length, n = results.length, pct = n ? Math.round((ok / n) * 100) : 0;
+    const f = fiche(); if (f) saveStat(f.id, pct);
+    show("end");
+    $("rqEmoji").textContent = pct === 100 ? "🏆" : pct >= 80 ? "🎉" : pct >= 50 ? "💪" : "📖";
+    $("rqFinalScore").textContent = ok + " / " + n + "  (" + pct + " %)";
+    $("rqFinalMsg").textContent = pct === 100 ? "Sans faute, bravo !" : pct >= 80 ? "Très bien, tu maîtrises ta fiche." : pct >= 50 ? "C'est bien parti, relis les erreurs et recommence." : "Pas de panique : relis ta fiche puis retente ta chance.";
+    const miss = results.filter((r) => !r.ok), box = $("rqMiss");
+    box.innerHTML = "";
+    $("rqRetry").hidden = !miss.length; $("rqToFc").hidden = !miss.length;
+    $("rqEndMsg").textContent = "";
+    if (miss.length) {
+      const h = document.createElement("h3"); h.textContent = "À revoir (" + miss.length + ")"; box.appendChild(h);
+      miss.forEach((r) => {
+        const d = document.createElement("div"); d.className = "rq-m";
+        const q = document.createElement("b"); q.textContent = clip(r.q.prompt, 160);
+        const a = document.createElement("span"); a.textContent = "✔ " + clip(r.q.expected, 200);
+        d.append(q, a);
+        if (r.given) { const g = document.createElement("em"); g.textContent = "Ta réponse : " + clip(r.given, 120); d.appendChild(g); }
+        box.appendChild(d);
+      });
+    }
+    $("rqBarFill").style.width = "100%";
+  }
+
+  // ----- erreurs -> flashcards -----
+  function toFlashcards() {
+    const miss = results.filter((r) => !r.ok);
+    if (!miss.length) return;
+    try {
+      const deck = (fiche() && (fiche().title || "").trim().slice(0, 30)) || "Quiz";
+      const have = new Set(fcCards.map((c) => norm(c.q)));
+      let added = 0;
+      miss.forEach((r) => {
+        const f = r.q.f; let q, a;
+        if (f.type === "def") { q = f.term; a = f.def; } else { q = f.text; a = f.answer; }
+        if (have.has(norm(q)) || fcCards.length >= FC_MAX) return;
+        have.add(norm(q));
+        fcCards.unshift({ id: "q" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), q: q.slice(0, 200), a: a.slice(0, 300), known: false, star: false, deck, box: 1, due: 0 });
+        added += 1;
+      });
+      fcSave(); fcRender();
+      $("rqEndMsg").textContent = added ? "🃏 " + added + " flashcard" + (added > 1 ? "s ajoutées" : " ajoutée") + " dans le paquet « " + deck + " »." : "Ces cartes sont déjà dans tes flashcards.";
+    } catch { $("rqEndMsg").textContent = "Impossible d'ajouter les flashcards."; }
+  }
+
+  // ----- événements -----
+  [["rqMode", (v) => { mode = v; }], ["rqCount", (v) => { count = parseInt(v, 10) || 0; }]].forEach(([id, fn]) => {
+    $(id).querySelectorAll(".chip").forEach((c) => c.addEventListener("click", () => {
+      $(id).querySelectorAll(".chip").forEach((x) => x.classList.toggle("active", x === c)); fn(c.dataset.v);
+    }));
+  });
+  sel.addEventListener("change", updateInfo);
+  $("rqStart").addEventListener("click", () => { const f = fiche(); if (!f) return; facts = extract(f.html); start(build(facts, count, mode)); });
+  $("rqEdit").addEventListener("click", () => { const f = fiche(); const rs = $("rfSel"); if (f && rs) { rs.value = f.id; rs.dispatchEvent(new Event("change")); } openTab("revsheet"); });
+  checkBtn.addEventListener("click", submitFree);
+  input.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); submitFree(); } });
+  nextBtn.addEventListener("click", next);
+  forceBtn.addEventListener("click", () => {
+    const r = results[results.length - 1]; if (!r || r.ok) return;
+    r.ok = true; forceBtn.hidden = true;
+    fb.className = "rq-fb ok"; fb.firstChild.textContent = "✅ Compté comme juste";
+    $("rqScore").textContent = results.filter((x) => x.ok).length + " justes";
+  });
+  $("rqQuit").addEventListener("click", () => { if (results.length >= 2) finish(); else { show("setup"); refresh(); } });
+  $("rqAgain").addEventListener("click", () => { const f = fiche(); if (f) start(build(extract(f.html), count, mode)); });
+  $("rqRetry").addEventListener("click", () => {
+    const miss = results.filter((r) => !r.ok).map((r) => r.q.f);
+    if (miss.length) start(build(miss, 0, mode));
+  });
+  $("rqToFc").addEventListener("click", toFlashcards);
+  $("rqBack").addEventListener("click", () => { show("setup"); refresh(); });
+  document.addEventListener("keydown", (e) => {
+    if (!panel.classList.contains("active") || play.hidden) return;
+    if (e.target === input) return;
+    if (e.key >= "1" && e.key <= "9" && !answered && quiz[qi] && quiz[qi].kind === "mcq") { const i = parseInt(e.key, 10) - 1; if (i < quiz[qi].options.length) pickOpt(i); }
+    else if (e.key === "Enter" && answered) { e.preventDefault(); next(); }
+  });
+
+  // bouton « Faire un quiz » dans l'onglet Fiches
+  const acts = document.querySelector("#revsheet .rf-actions");
+  if (acts && !$("rfQuiz")) {
+    const b = document.createElement("button");
+    b.id = "rfQuiz"; b.type = "button"; b.className = "ghost-btn"; b.textContent = "🧠 Faire un quiz sur cette fiche";
+    b.addEventListener("click", () => {
+      flush();
+      try { const d = JSON.parse(localStorage.getItem(SRC_KEY) || "null"); if (d && d.cur) lastSet = d.cur; } catch { /* ignoré */ }
+      show("setup"); openTab("revquiz");
+    });
+    acts.appendChild(b);
+  }
+
+  // à chaque ouverture de l'onglet : relit les fiches
+  let wasActive = false;
+  new MutationObserver(() => {
+    const on = panel.classList.contains("active");
+    if (on && !wasActive && play.hidden) { show(end.hidden ? "setup" : "end"); if (end.hidden) refresh(); }
+    wasActive = on;
+  }).observe(panel, { attributes: true, attributeFilter: ["class"] });
+  refresh();
+})();
+
+
+/* ---------- Devoirs et choses à faire ---------- */
+const TASK_KEY = "clippo_tasks", TASK_MAX = 200;
+let tasks = (store.get(TASK_KEY, []) || []).filter((t) => t && typeof t.text === "string").slice(0, TASK_MAX).map((t) => ({ id: String(t.id || uidOf()), text: t.text.slice(0, 140), subject: String(t.subject || "").slice(0, 30), date: validIso(t.date) ? t.date : "", done: !!t.done }));
+let taskFilter = "todo";
+const taskSave = () => store.set(TASK_KEY, tasks);
+function taskRows(list, target, small) {
+  target.innerHTML = "";
+  list.forEach((t) => {
+    const w = dateLabel(t.date);
+    const row = document.createElement("div"); row.className = "item " + (t.done ? "done" : w.cls);
+    const ck = document.createElement("button"); ck.type = "button"; ck.className = "ck"; ck.setAttribute("aria-label", t.done ? "Remettre à faire" : "Marquer comme fait"); ck.textContent = t.done ? "✓" : "";
+    ck.addEventListener("click", () => { t.done = !t.done; taskSave(); renderTasks(); renderHome(); });
+    const mid = document.createElement("div"); mid.className = "item-mid";
+    const b = document.createElement("b"); b.textContent = t.text;
+    const s = document.createElement("span"); s.textContent = (t.subject ? "📚 " + t.subject + " · " : "") + w.label;
+    mid.append(b, s); row.append(ck, mid);
+    if (!small) { const del = document.createElement("button"); del.type = "button"; del.className = "icon-x"; del.setAttribute("aria-label", "Supprimer"); del.textContent = "×"; del.addEventListener("click", () => { tasks = tasks.filter((x) => x !== t); taskSave(); renderTasks(); renderHome(); }); row.appendChild(del); }
+    target.appendChild(row);
+  });
+}
+function renderTasks() {
+  const list = $("taskList"); if (!list) return;
+  const open = tasks.filter((t) => !t.done), done = tasks.filter((t) => t.done);
+  $("taskTodoBtn").textContent = "À faire (" + open.length + ")"; $("taskDoneBtn").textContent = "Terminés (" + done.length + ")";
+  $("taskTodoBtn").classList.toggle("active", taskFilter === "todo"); $("taskDoneBtn").classList.toggle("active", taskFilter === "done");
+  const shown = (taskFilter === "todo" ? open : done).slice().sort((a, b) => dateLabel(a.date).rank - dateLabel(b.date).rank);
+  taskRows(shown, list, false);
+  $("taskEmpty").hidden = shown.length > 0;
+  $("taskEmpty").textContent = taskFilter === "todo" ? "Rien à faire 🎉 Ajoute un devoir ci-dessus." : "Aucune tâche terminée pour l'instant.";
+  $("taskClear").hidden = !(taskFilter === "done" && done.length);
+  const dl = $("taskSubjects"); dl.innerHTML = ""; [...new Set(tasks.map((t) => t.subject).filter(Boolean))].forEach((s) => { const o = document.createElement("option"); o.value = s; dl.appendChild(o); });
+}
+(() => {
+  if (!$("tasks")) return;
+  $("taskForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const text = $("taskText").value.trim(); if (!text) { $("taskText").focus(); return; }
+    if (tasks.length >= TASK_MAX) tasks = tasks.filter((t) => !t.done);
+    tasks.unshift({ id: uidOf(), text: text.slice(0, 140), subject: $("taskSubject").value.trim().slice(0, 30), date: validIso($("taskDate").value) ? $("taskDate").value : "", done: false });
+    taskSave(); $("taskText").value = ""; $("taskDate").value = ""; taskFilter = "todo"; renderTasks(); renderHome(); $("taskText").focus();
+  });
+  $("taskTodoBtn").addEventListener("click", () => { taskFilter = "todo"; renderTasks(); });
+  $("taskDoneBtn").addEventListener("click", () => { taskFilter = "done"; renderTasks(); });
+  $("taskClear").addEventListener("click", () => { tasks = tasks.filter((t) => !t.done); taskSave(); renderTasks(); renderHome(); });
+  refreshers.tasks = renderTasks;
+  renderTasks();
+})();
+
+/* ---------- Examens et plan de révision ---------- */
+const EX_KEY = "clippo_exams", EXP_KEY = "clippo_planDone";
+let exams = (store.get(EX_KEY, []) || []).filter((x) => x && typeof x.name === "string" && validIso(x.date)).slice(0, 40).map((x) => ({ id: String(x.id || uidOf()), name: x.name.slice(0, 60), date: x.date }));
+let planDone = store.get(EXP_KEY, {}) || {};
+const exSave = () => store.set(EX_KEY, exams);
+function planFor(k) { // k = nombre de jours avant l'examen
+  if (k <= 0) return ["🎒 Jour J : relis tes fiches une dernière fois", "💪 Respire, tu es prêt(e)"];
+  if (k === 1) return ["📖 Relis tes fiches (survol rapide)", "🃏 Flashcards à revoir", "😴 Couche-toi tôt"];
+  if (k <= 3) return ["🧠 Fais un quiz complet sur tes fiches", "🎯 Refais tes erreurs", "🃏 Flashcards 15 min"];
+  return ["📝 Complète ou améliore ta fiche", "🍅 Une session Pomodoro de 25 min", "🃏 Flashcards 10 min"];
+}
+function renderExams() {
+  const box = $("examList"); if (!box) return;
+  box.innerHTML = "";
+  const sorted = exams.slice().sort((a, b) => a.date.localeCompare(b.date));
+  $("examEmpty").hidden = sorted.length > 0;
+  sorted.forEach((x) => {
+    const diff = dayDiff(x.date);
+    const card = document.createElement("div"); card.className = "exam " + (diff < 0 ? "past" : diff <= 3 ? "hot" : "");
+    const head = document.createElement("div"); head.className = "exam-head";
+    const badge = document.createElement("span"); badge.className = "exam-badge"; badge.textContent = diff < 0 ? "Passé" : diff === 0 ? "Jour J" : "J-" + diff;
+    const t = document.createElement("div"); t.className = "item-mid";
+    const b = document.createElement("b"); b.textContent = x.name;
+    const s = document.createElement("span"); s.textContent = "🎯 " + new Date(x.date + "T00:00:00").toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" });
+    t.append(b, s);
+    const del = document.createElement("button"); del.type = "button"; del.className = "icon-x"; del.setAttribute("aria-label", "Supprimer l'examen"); del.textContent = "×";
+    del.addEventListener("click", () => { exams = exams.filter((e) => e !== x); exSave(); renderExams(); renderHome(); });
+    head.append(badge, t, del); card.appendChild(head);
+    if (diff >= 0) {
+      const det = document.createElement("details"); det.className = "exam-plan"; det.open = diff <= 7 && sorted.filter((y) => dayDiff(y.date) >= 0)[0] === x;
+      const sum = document.createElement("summary"); sum.textContent = "🗓️ Plan de révision"; det.appendChild(sum);
+      for (let d = 0; d <= Math.min(diff, 7); d++) {
+        const day = new Date(); day.setDate(day.getDate() + d);
+        const k = diff - d, dayIso = isoOf(day), h = document.createElement("h4");
+        h.textContent = d === 0 ? "Aujourd'hui" : d === 1 ? "Demain" : day.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "short" });
+        det.appendChild(h);
+        planFor(k).forEach((txt, i) => {
+          const key = x.id + "|" + dayIso + "|" + i, lab = document.createElement("label"); lab.className = "plan-it";
+          const cb = document.createElement("input"); cb.type = "checkbox"; cb.checked = !!planDone[key];
+          cb.addEventListener("change", () => { if (cb.checked) planDone[key] = 1; else delete planDone[key]; store.set(EXP_KEY, planDone); renderHome(); });
+          const sp = document.createElement("span"); sp.textContent = txt; lab.append(cb, sp); det.appendChild(lab);
+        });
+      }
+      card.appendChild(det);
+    }
+    box.appendChild(card);
+  });
+}
+(() => {
+  if (!$("exams")) return;
+  $("examForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const name = $("examName").value.trim(), date = $("examDate").value;
+    if (!name) { $("examName").focus(); return; }
+    if (!validIso(date)) { $("examDate").focus(); return; }
+    exams.push({ id: uidOf(), name: name.slice(0, 60), date }); exSave();
+    $("examName").value = ""; $("examDate").value = ""; renderExams(); renderHome();
+  });
+  refreshers.exams = renderExams;
+  renderExams();
+})();
+
+/* ---------- Pomodoro ---------- */
+(() => {
+  if (!$("pomo")) return;
+  const KEY = "clippo_pomo";
+  const st = store.get(KEY, {}) || {};
+  let cfg = { focus: 25, short: 5, long: 15 }, mode = "focus", left = 25 * 60, endAt = 0, timer = null, cycle = 0;
+  if (st.cfg) { ["focus", "short", "long"].forEach((k) => { const v = parseInt(st.cfg[k], 10); if (v >= 1 && v <= 180) cfg[k] = v; }); }
+  let days = st.days && typeof st.days === "object" ? st.days : {};
+  const save = () => store.set(KEY, { cfg, days });
+  const todayKey = () => isoOf(new Date());
+  const NAMES = { focus: "Concentration", short: "Pause courte", long: "Pause longue" };
+  function beep() {
+    try {
+      const ctx = new (window.AudioContext || window.webkitAudioContext)();
+      [0, 0.25, 0.5].forEach((t) => { const o = ctx.createOscillator(), g = ctx.createGain(); o.frequency.value = 880; o.connect(g); g.connect(ctx.destination); g.gain.setValueAtTime(0.18, ctx.currentTime + t); g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + t + 0.2); o.start(ctx.currentTime + t); o.stop(ctx.currentTime + t + 0.22); });
+    } catch { /* son indisponible */ }
+  }
+  function paint() {
+    const m = Math.floor(left / 60), s = left % 60, total = cfg[mode] * 60;
+    $("poTime").textContent = pad2(m) + ":" + pad2(s);
+    $("poRing").style.setProperty("--p", String(Math.round((1 - left / total) * 360)) + "deg");
+    $("poLabel").textContent = NAMES[mode];
+    $("poStart").textContent = timer ? "⏸ Pause" : (left < total ? "▶ Reprendre" : "▶ Démarrer");
+    document.querySelectorAll("#poModes .chip").forEach((c) => c.classList.toggle("active", c.dataset.v === mode));
+    const mins = days[todayKey()] || 0;
+    $("poToday").textContent = "Aujourd'hui : " + mins + " min de concentration" + (cycle ? " · " + cycle + " pomodoro" + (cycle > 1 ? "s" : "") + " de suite" : "");
+    document.title = timer ? pad2(m) + ":" + pad2(s) + " · " + NAMES[mode] + " – Clippo" : document.title.replace(/^\d\d:\d\d · [^–]+– /, "");
+  }
+  function setMode(m) { stop(); mode = m; left = cfg[m] * 60; paint(); }
+  function stop() { if (timer) { clearInterval(timer); timer = null; } }
+  function tick() {
+    left = Math.max(0, Math.round((endAt - Date.now()) / 1000));
+    if (left <= 0) {
+      stop(); beep();
+      if (mode === "focus") { days[todayKey()] = (days[todayKey()] || 0) + cfg.focus; cycle += 1; save(); mode = cycle % 4 === 0 ? "long" : "short"; renderHome(); }
+      else mode = "focus";
+      left = cfg[mode] * 60; paint(); return;
+    }
+    paint();
+  }
+  $("poStart").addEventListener("click", () => {
+    if (timer) { stop(); paint(); return; }
+    endAt = Date.now() + left * 1000; timer = setInterval(tick, 250); tick();
+  });
+  $("poReset").addEventListener("click", () => setMode(mode));
+  $("poSkip").addEventListener("click", () => { stop(); mode = mode === "focus" ? "short" : "focus"; left = cfg[mode] * 60; paint(); });
+  document.querySelectorAll("#poModes .chip").forEach((c) => c.addEventListener("click", () => setMode(c.dataset.v)));
+  [["poCfgFocus", "focus"], ["poCfgShort", "short"], ["poCfgLong", "long"]].forEach(([id, k]) => {
+    $(id).value = cfg[k];
+    $(id).addEventListener("change", () => { const v = Math.min(180, Math.max(1, parseInt($(id).value, 10) || cfg[k])); $(id).value = v; cfg[k] = v; save(); if (!timer && mode === k) { left = v * 60; } paint(); });
+  });
+  document.addEventListener("visibilitychange", () => { if (timer) tick(); });
+  refreshers.pomo = paint;
+  paint();
+})();
+
+/* ---------- Sauvegarde ---------- */
+(() => {
+  if (!$("backup")) return;
+  const msg = $("bkMsg"), say = (t, err) => { msg.textContent = t; msg.classList.toggle("error", !!err); };
+  $("bkExport").addEventListener("click", () => {
+    try { window.dispatchEvent(new Event("pagehide")); } catch { /* ignoré */ }
+    const out = {};
+    for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith("clippo_")) out[k] = localStorage.getItem(k); }
+    const blob = new Blob([JSON.stringify({ app: "clippo", v: 1, data: out })], { type: "application/json" });
+    const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "clippo-sauvegarde-" + isoOf(new Date()) + ".json";
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    say("✅ Fichier de sauvegarde téléchargé. Garde-le précieusement !");
+  });
+  $("bkFile").addEventListener("change", async (e) => {
+    const f = e.target.files && e.target.files[0]; if (!f) return;
+    try {
+      if (f.size > 8e6) throw new Error("big");
+      const d = JSON.parse(await f.text());
+      if (!d || d.app !== "clippo" || typeof d.data !== "object") throw new Error("fmt");
+      let n = 0; window.__restoring = true;
+      Object.keys(d.data).forEach((k) => { if (k.startsWith("clippo_") && typeof d.data[k] === "string") { try { JSON.parse(d.data[k]); localStorage.setItem(k, d.data[k]); n++; } catch { /* valeur ignorée */ } } });
+      say("✅ " + n + " élément" + (n > 1 ? "s" : "") + " restauré" + (n > 1 ? "s" : "") + ". La page se recharge…");
+      setTimeout(() => location.reload(), 900);
+    } catch { window.__restoring = false; say("Ce fichier n'est pas une sauvegarde Clippo valide.", true); }
+    e.target.value = "";
+  });
+  $("bkWipe").addEventListener("click", () => {
+    if (!confirm("Tout effacer (fiches, cartes, devoirs, examens) ? C'est définitif.")) return;
+    window.__restoring = true;
+    Object.keys(localStorage).filter((k) => k.startsWith("clippo_")).forEach((k) => localStorage.removeItem(k));
+    location.reload();
+  });
+})();
+
+/* ---------- Accueil : « Aujourd'hui » ---------- */
+function renderHome() {
+  const box = $("todayBox"); if (!box) return;
+  const open = tasks.filter((t) => !t.done).sort((a, b) => dateLabel(a.date).rank - dateLabel(b.date).rank);
+  const urgent = open.filter((t) => t.date && dayDiff(t.date) <= 1);
+  const list = (urgent.length ? urgent : open).slice(0, 4);
+  taskRows(list, $("homeTasks"), true);
+  $("homeTasksEmpty").hidden = list.length > 0;
+  $("homeTasksTitle").textContent = urgent.length ? "⏰ À faire bientôt (" + urgent.length + ")" : "✅ Mes devoirs";
+  const ex = exams.filter((x) => dayDiff(x.date) >= 0).sort((a, b) => a.date.localeCompare(b.date)).slice(0, 3), eb = $("homeExams");
+  eb.innerHTML = "";
+  ex.forEach((x) => { const d = dayDiff(x.date), row = document.createElement("button"); row.type = "button"; row.className = "mini-ex"; row.dataset.go = "exams"; const b = document.createElement("b"); b.textContent = d === 0 ? "Jour J" : "J-" + d; const s = document.createElement("span"); s.textContent = x.name; row.append(b, s); eb.appendChild(row); });
+  $("homeExamsEmpty").hidden = ex.length > 0;
+  const due = fcDueCount();
+  $("homeFc").textContent = due ? due + " carte" + (due > 1 ? "s" : "") + " à réviser" : (fcCards.length ? "Tout est révisé 🎉" : "Aucune carte");
+  const po = store.get("clippo_pomo", {}) || {};
+  $("homePomo").textContent = ((po.days && po.days[isoOf(new Date())]) || 0) + " min aujourd'hui";
+}
+refreshers.home = renderHome;
+
+/* ---------- Démarrage ---------- */
+renderHome();
+(() => { const m = location.hash.match(/^#\/([a-z]+)/); openTab(m ? m[1] : "home", false); })();
