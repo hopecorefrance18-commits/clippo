@@ -1181,7 +1181,7 @@ function renderExams() {
     const q = normId($("pfConnectId").value);
     if (q.length < 3) { say("Entre l'identifiant du profil, par exemple #789dG67.", true); return; }
     const t = R.list.find((p) => normId(p.id) === q);
-    if (!t) { say("Aucun profil avec cet identifiant sur cet appareil. Pour le retrouver depuis un autre appareil, importe son fichier plus bas.", true); return; }
+    if (!t) { say("Aucun profil avec cet identifiant sur cet appareil.", true); return; }
     if (t.id === R.current) { say("Tu es déjà connecté à ce profil."); return; }
     switchTo(t.id);
   });
@@ -1201,33 +1201,6 @@ function renderExams() {
   $("bkWipe").addEventListener("click", () => {
     if (!confirm("Effacer les fiches, cartes, devoirs et examens de ce profil ? C'est définitif.")) return;
     window.__restoring = true; wipe(); location.reload();
-  });
-
-  $("bkExport").addEventListener("click", () => {
-    flush();
-    const out = {}; dataKeys().forEach((k) => { out[k] = localStorage.getItem(k); });
-    const p = me();
-    const blob = new Blob([JSON.stringify({ app: "clippo", v: 2, profile: p || null, data: out })], { type: "application/json" });
-    const a = document.createElement("a"); a.href = URL.createObjectURL(blob);
-    a.download = "clippo-" + (p ? p.id.slice(1) : "invite") + "-" + isoOf(new Date()) + ".json";
-    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-    say("Fichier téléchargé. Garde-le précieusement.");
-  });
-  $("bkFile").addEventListener("change", async (e) => {
-    const f = e.target.files && e.target.files[0]; if (!f) return;
-    try {
-      if (f.size > 8e6) throw new Error("big");
-      const d = JSON.parse(await f.text());
-      if (!d || d.app !== "clippo" || typeof d.data !== "object") throw new Error("fmt");
-      const fp = d.profile && typeof d.profile.id === "string" && typeof d.profile.name === "string" ? { id: d.profile.id, name: String(d.profile.name).slice(0, 20), color: d.profile.color || COLORS[0], photo: typeof d.profile.photo === "string" && d.profile.photo.startsWith("data:image/") ? d.profile.photo : null, created: d.profile.created || Date.now() } : null;
-      snapshot(); wipe();
-      let n = 0;
-      Object.keys(d.data).forEach((k) => { if (k.startsWith("clippo_") && !isSys(k) && typeof d.data[k] === "string") { try { JSON.parse(d.data[k]); localStorage.setItem(k, d.data[k]); n++; } catch { /* ignoré */ } } });
-      if (fp) { const i = R.list.findIndex((p) => p.id === fp.id); if (i >= 0) R.list[i] = fp; else R.list.push(fp); R.current = fp.id; }
-      localStorage.removeItem(storeKey(R.current));
-      commit(n + " élément" + (n > 1 ? "s" : "") + " restauré" + (n > 1 ? "s" : "") + (fp ? " pour le profil " + fp.id : "") + ".");
-    } catch { window.__restoring = false; say("Ce fichier n'est pas un fichier Clippo valide.", true); }
-    e.target.value = "";
   });
 
   refreshers.profile = render;
