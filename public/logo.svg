@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Clippo">
+  <rect width="512" height="512" rx="96" fill="#ffe45c"/>
+  <g stroke="#cdd1f0" stroke-width="6" opacity=".9">
+    <path d="M0 150H512M0 230H512M0 310H512M0 390H512M0 470H512"/>
+  </g>
+  <path d="M104 0V512" stroke="#d8344a" stroke-width="8" opacity=".85"/>
+  <path d="M330 150v190a84 84 0 0 1-168 0V132a56 56 0 0 1 112 0v200a28 28 0 0 1-56 0V170" fill="none" stroke="#2433d4" stroke-width="30" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
