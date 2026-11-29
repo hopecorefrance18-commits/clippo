@@ -24,7 +24,7 @@ function dateLabel(iso) {
 }
 
 /* ---------- Navigation ---------- */
-const PANELS = ["home", "revsheet", "revquiz", "flash", "tasks", "exams", "pomo", "backup"];
+const PANELS = ["home", "revsheet", "revquiz", "flash", "tasks", "exams", "pomo", "backup", "settings"];
 const refreshers = {}; // id -> fonction appelée à l'ouverture de l'onglet
 function openTab(id, push) {
   if (!PANELS.includes(id)) id = "home";
@@ -1120,3 +1120,17 @@ refreshers.home = renderHome;
 /* ---------- Démarrage ---------- */
 renderHome();
 (() => { const m = location.hash.match(/^#\/([a-z]+)/); openTab(m ? m[1] : "home", false); })();
+
+(function () {
+  const KEY = "clippo_theme";
+  function apply(t) {
+    if (t && t !== "clair") document.documentElement.setAttribute("data-theme", t); else document.documentElement.removeAttribute("data-theme");
+    document.querySelectorAll(".theme-btn").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.theme === (t || "clair"))));
+  }
+  let cur = "clair"; try { cur = localStorage.getItem(KEY) || "clair"; } catch {}
+  apply(cur);
+  document.querySelectorAll(".theme-btn").forEach((b) => b.addEventListener("click", () => {
+    try { localStorage.setItem(KEY, b.dataset.theme); } catch {}
+    apply(b.dataset.theme);
+  }));
+})();
