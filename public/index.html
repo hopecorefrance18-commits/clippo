@@ -6,6 +6,7 @@
 <title>Clippo – Révise mieux, sans compte</title>
 <meta name="description" content="Fiches de révision, quiz, flashcards, devoirs, examens et Pomodoro. Gratuit, sans compte : tout reste sur ton appareil.">
 <meta name="theme-color" content="#e8eaf7">
+  <script>try{var t=localStorage.getItem("clippo_theme");if(t)document.documentElement.setAttribute("data-theme",t)}catch(e){}</script>
 <link rel="canonical" href="https://clippo.uk/">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Clippo – Révise mieux, sans compte">
@@ -34,6 +35,7 @@
       <button class="nav-tab" data-tab="exams" type="button">Examens</button>
       <button class="nav-tab" data-tab="pomo" type="button">Pomodoro</button>
       <button class="nav-tab" data-tab="backup" type="button">Sauvegarde</button>
+      <button class="nav-tab" data-tab="settings" type="button">Réglages</button>
     </nav>
   </aside>
 <main id="contenu">
@@ -403,7 +405,21 @@
         <details class="fc-add"><summary>Zone dangereuse</summary><p class="muted-p">Efface toutes les données de Clippo sur cet appareil.</p><button id="bkWipe" class="ghost-btn danger" type="button">Tout effacer</button></details>
       </div>
     </section>
-
+<section id="settings" class="panel">
+  <h1>Réglages</h1>
+  <p class="sub">Choisis la couleur du fond. Ton choix est gardé sur cet appareil.</p>
+  <div class="card">
+    <div id="themes" class="themes">
+      <button class="theme-btn" data-theme="clair" type="button" style="--sw:#e8eaf7"><i></i>Clair</button>
+      <button class="theme-btn" data-theme="nuit" type="button" style="--sw:#171a33"><i></i>Nuit</button>
+      <button class="theme-btn" data-theme="noir" type="button" style="--sw:#0a0a0a"><i></i>Noir</button>
+      <button class="theme-btn" data-theme="bleu" type="button" style="--sw:#1a2a8c"><i></i>Bleu</button>
+      <button class="theme-btn" data-theme="rouge" type="button" style="--sw:#8c1f2d"><i></i>Rouge</button>
+      <button class="theme-btn" data-theme="vert" type="button" style="--sw:#1f6b4a"><i></i>Vert</button>
+      <button class="theme-btn" data-theme="rose" type="button" style="--sw:#f6d3e4"><i></i>Rose</button>
+    </div>
+  </div>
+</section>
 </main>
 </div>
 <footer class="site-foot">
