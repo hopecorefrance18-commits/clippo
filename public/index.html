@@ -35,6 +35,7 @@
       <button class="nav-tab" data-tab="tasks" type="button">Devoirs</button>
       <button class="nav-tab" data-tab="exams" type="button">Examens</button>
       <button class="nav-tab" data-tab="pomo" type="button">Pomodoro</button>
+      <button class="nav-tab" data-tab="rank" type="button">Classement</button>
       <button class="nav-tab" data-tab="settings" type="button">Réglages</button>
       <button class="nav-tab" data-tab="profile" type="button">Profil</button>
     </nav>
@@ -396,7 +397,7 @@
 
     <section id="profile" class="panel">
       <h1>Profil</h1>
-      <p class="sub">Un profil, sans compte ni mot de passe : un pseudo, une photo et un identifiant. Il garde tes fiches, flashcards, devoirs et scores ensemble, Note le quelque part pour ne pas le perdre..</p>
+      <p class="sub">Un profil, sans compte ni mot de passe : un pseudo, une photo et un identifiant. Il garde tes fiches, flashcards, devoirs et scores ensemble.</p>
       <div class="pf-stack">
         <div id="pfMe" class="card" hidden>
           <div class="pf-me">
@@ -430,6 +431,16 @@
 
         <details class="fc-add"><summary>Zone dangereuse</summary><p class="muted-p">Efface les données du profil actuel sur cet appareil (fiches, cartes, devoirs, examens).</p><div class="pf-row"><button id="bkWipe" class="ghost-btn danger" type="button">Tout effacer</button><button id="pfDelete" class="ghost-btn danger" type="button" hidden>Supprimer ce profil</button></div></details>
       </div>
+    </section>
+
+    <section id="rank" class="panel">
+      <h1>Classement</h1>
+      <p class="sub">Tu gagnes une flamme par jour passé sur Clippo. Reviens chaque jour pour allonger ta série : si tu rates un jour, elle repart à 1.</p>
+      <div id="rkMine" class="rk-mine"></div>
+      <h2 class="section-h">Les profils</h2>
+      <ol id="rkList" class="rk-list"></ol>
+      <p id="rkEmpty" class="muted-p">Aucun profil pour l'instant. Crée le tien pour apparaître ici.</p>
+      <p class="muted-p rk-note">Pour l'instant, le classement compare les profils créés sur cet appareil.</p>
     </section>
 
     <section id="settings" class="panel">
