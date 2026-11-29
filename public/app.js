@@ -24,7 +24,7 @@ function dateLabel(iso) {
 }
 
 /* ---------- Navigation ---------- */
-const PANELS = ["home", "revsheet", "revquiz", "flash", "tasks", "exams", "pomo", "backup", "settings"];
+const PANELS = ["home", "revsheet", "revquiz", "flash", "tasks", "exams", "pomo", "settings", "profile"];
 const refreshers = {}; // id -> fonction appelée à l'ouverture de l'onglet
 function openTab(id, push) {
   if (!PANELS.includes(id)) id = "home";
@@ -1062,18 +1062,156 @@ function renderExams() {
   paint();
 })();
 
-/* ---------- Sauvegarde ---------- */
+/* ---------- Profil (sans compte) ---------- */
 (() => {
-  if (!$("backup")) return;
-  const msg = $("bkMsg"), say = (t, err) => { msg.textContent = t; msg.classList.toggle("error", !!err); };
+  if (!$("profile")) return;
+  const REG = "clippo_profiles";
+  const COLORS = ["#2433d4", "#d8344a", "#1c8a55", "#b8860b", "#7a3fd1", "#d9650b", "#0f9d9a", "#12163a"];
+  const isSys = (k) => k === REG || k === "clippo_theme" || k.startsWith("clippo_store_");
+  const dataKeys = () => { const a = []; for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith("clippo_") && !isSys(k)) a.push(k); } return a; };
+  const readReg = () => { try { const r = JSON.parse(localStorage.getItem(REG)); if (r && Array.isArray(r.list)) return { list: r.list, current: r.current || null }; } catch { /* ignoré */ } return { list: [], current: null }; };
+  let R = readReg();
+  const storeKey = (id) => "clippo_store_" + (id || "guest");
+  const me = () => R.list.find((p) => p.id === R.current) || null;
+  const msg = $("pfMsg");
+  const say = (t, err) => { msg.textContent = t; msg.classList.toggle("error", !!err); };
+
+  function flush() { try { window.dispatchEvent(new Event("pagehide")); } catch { /* ignoré */ } }
+  function snapshot() {
+    flush();
+    const o = {}; dataKeys().forEach((k) => { o[k] = localStorage.getItem(k); });
+    try { localStorage.setItem(storeKey(R.current), JSON.stringify(o)); } catch { /* quota */ }
+  }
+  function wipe() { dataKeys().forEach((k) => localStorage.removeItem(k)); }
+  function loadStore(id) {
+    let o = {}; try { o = JSON.parse(localStorage.getItem(storeKey(id))) || {}; } catch { /* ignoré */ }
+    Object.keys(o).forEach((k) => { if (k.startsWith("clippo_") && !isSys(k) && typeof o[k] === "string") { try { localStorage.setItem(k, o[k]); } catch { /* ignoré */ } } });
+    localStorage.removeItem(storeKey(id));
+  }
+  function commit(text) {
+    window.__restoring = true;
+    localStorage.setItem(REG, JSON.stringify(R));
+    say(text + " La page se recharge…");
+    setTimeout(() => { try { history.replaceState(null, "", "#/profile"); } catch { /* ignoré */ } location.reload(); }, 700);
+  }
+  function genId() {
+    const c = "23456789abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ"; let id;
+    do { const b = new Uint8Array(7); crypto.getRandomValues(b); id = "#" + Array.from(b, (x) => c[x % c.length]).join(""); } while (R.list.some((p) => p.id === id));
+    return id;
+  }
+  const normId = (s) => String(s).trim().replace(/^#/, "").toLowerCase();
+
+  function avatarEl(p, size) {
+    if (p && p.photo) { const i = document.createElement("img"); i.className = "avatar " + (size || ""); i.src = p.photo; i.alt = ""; return i; }
+    const s = document.createElement("span"); s.className = "avatar " + (size || "");
+    s.style.background = (p && p.color) || COLORS[0]; s.textContent = ((p && p.name) || "?").trim().charAt(0).toUpperCase() || "?"; s.setAttribute("aria-hidden", "true");
+    return s;
+  }
+
+  /* sélecteur pseudo + photo */
+  function picker(root, init, submitLabel, onSubmit) {
+    const st = { color: (init && init.color) || COLORS[0], photo: (init && init.photo) || null };
+    root.innerHTML = '<div class="pf-form"><label class="field">Pseudo<input class="pf-name" type="text" maxlength="20" autocomplete="off" placeholder="Ex : Léa"></label>' +
+      '<div class="pf-pick"><span class="pf-prev"></span><div><p class="rq-lab">Photo de profil</p><div class="pf-row" style="margin-top:6px"><label class="ghost-btn file-btn">Choisir une photo<input class="pf-photo" type="file" accept="image/*"></label><button class="ghost-btn pf-nophoto" type="button" hidden>Retirer la photo</button></div></div></div>' +
+      '<div><p class="rq-lab">Couleur du cercle</p><div class="pf-colors" role="group" aria-label="Couleur du cercle" style="margin-top:6px"></div></div>' +
+      '<div><button class="primary pf-ok" type="button"></button></div></div>';
+    const name = root.querySelector(".pf-name"), prev = root.querySelector(".pf-prev"), cols = root.querySelector(".pf-colors"), no = root.querySelector(".pf-nophoto");
+    name.value = (init && init.name) || "";
+    root.querySelector(".pf-ok").textContent = submitLabel;
+    function paint() {
+      prev.replaceChildren(avatarEl({ name: name.value || "?", color: st.color, photo: st.photo }, "lg"));
+      no.hidden = !st.photo;
+      cols.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.c === st.color)));
+    }
+    COLORS.forEach((c) => { const b = document.createElement("button"); b.type = "button"; b.dataset.c = c; b.style.setProperty("--c", c); b.setAttribute("aria-label", "Couleur " + c); b.addEventListener("click", () => { st.color = c; paint(); }); cols.appendChild(b); });
+    name.addEventListener("input", paint);
+    no.addEventListener("click", () => { st.photo = null; paint(); });
+    root.querySelector(".pf-photo").addEventListener("change", (e) => {
+      const f = e.target.files && e.target.files[0]; if (!f) return;
+      const url = URL.createObjectURL(f), img = new Image();
+      img.onload = () => {
+        const S = 160, c = document.createElement("canvas"); c.width = c.height = S; const x = c.getContext("2d");
+        const m = Math.min(img.width, img.height), sx = (img.width - m) / 2, sy = (img.height - m) / 2;
+        x.drawImage(img, sx, sy, m, m, 0, 0, S, S); URL.revokeObjectURL(url);
+        st.photo = c.toDataURL("image/jpeg", 0.82); paint();
+      };
+      img.onerror = () => { URL.revokeObjectURL(url); say("Cette image n'a pas pu être lue.", true); };
+      img.src = url; e.target.value = "";
+    });
+    root.querySelector(".pf-ok").addEventListener("click", () => {
+      const n = name.value.trim();
+      if (!n) { say("Écris un pseudo pour créer le profil.", true); name.focus(); return; }
+      onSubmit({ name: n, color: st.color, photo: st.photo });
+    });
+    paint();
+  }
+
+  function create(v) {
+    const p = { id: genId(), name: v.name, color: v.color, photo: v.photo, created: Date.now() };
+    if (R.current) { snapshot(); wipe(); }
+    R.list.push(p); R.current = p.id;
+    commit("Profil créé. Ton identifiant est " + p.id + ".");
+  }
+  function edit(v) {
+    const p = me(); if (!p) return;
+    Object.assign(p, v); localStorage.setItem(REG, JSON.stringify(R)); render(); say("Profil mis à jour.");
+  }
+  function switchTo(id) {
+    snapshot(); wipe(); R.current = id; loadStore(id);
+    commit(id ? "Connecté au profil " + id + "." : "Déconnecté.");
+  }
+
+  function render() {
+    const p = me();
+    $("pfMe").hidden = !p;
+    $("pfDelete").hidden = !p;
+    if (p) {
+      $("pfMeAvatar").replaceChildren(avatarEl(p, "lg")); $("pfMeName").textContent = p.name; $("pfMeId").textContent = p.id;
+      picker($("pfEdit"), p, "Enregistrer", edit);
+    }
+    $("pfCreateTitle").textContent = p ? "Créer un autre profil" : "Créer mon profil";
+    $("pfCreate").open = !p;
+    picker($("pfCreateBody"), null, "Créer mon profil", create);
+    const chip = $("meChip");
+    chip.hidden = !p; chip.replaceChildren();
+    if (p) { chip.appendChild(avatarEl(p, "sm")); const n = document.createElement("span"); n.className = "n"; n.textContent = p.name; chip.appendChild(n); chip.setAttribute("aria-label", "Profil de " + p.name); }
+  }
+
+  $("pfConnectBtn").addEventListener("click", () => {
+    const q = normId($("pfConnectId").value);
+    if (q.length < 3) { say("Entre l'identifiant du profil, par exemple #789dG67.", true); return; }
+    const t = R.list.find((p) => normId(p.id) === q);
+    if (!t) { say("Aucun profil avec cet identifiant sur cet appareil. Pour le retrouver depuis un autre appareil, importe son fichier plus bas.", true); return; }
+    if (t.id === R.current) { say("Tu es déjà connecté à ce profil."); return; }
+    switchTo(t.id);
+  });
+  $("pfConnectId").addEventListener("keydown", (e) => { if (e.key === "Enter") $("pfConnectBtn").click(); });
+  $("pfSignOut").addEventListener("click", () => switchTo(null));
+  $("pfCopy").addEventListener("click", async () => {
+    const t = $("pfMeId").textContent;
+    try { await navigator.clipboard.writeText(t); say("Identifiant copié : " + t); } catch { window.prompt("Copie l'identifiant :", t); }
+  });
+  $("pfDelete").addEventListener("click", () => {
+    const p = me(); if (!p) return;
+    if (!confirm("Supprimer le profil « " + p.name + " » et ses données sur cet appareil ? C'est définitif.")) return;
+    wipe(); localStorage.removeItem(storeKey(p.id));
+    R.list = R.list.filter((x) => x.id !== p.id); R.current = null; loadStore(null);
+    commit("Profil supprimé.");
+  });
+  $("bkWipe").addEventListener("click", () => {
+    if (!confirm("Effacer les fiches, cartes, devoirs et examens de ce profil ? C'est définitif.")) return;
+    window.__restoring = true; wipe(); location.reload();
+  });
+
   $("bkExport").addEventListener("click", () => {
-    try { window.dispatchEvent(new Event("pagehide")); } catch { /* ignoré */ }
-    const out = {};
-    for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith("clippo_")) out[k] = localStorage.getItem(k); }
-    const blob = new Blob([JSON.stringify({ app: "clippo", v: 1, data: out })], { type: "application/json" });
-    const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "clippo-sauvegarde-" + isoOf(new Date()) + ".json";
+    flush();
+    const out = {}; dataKeys().forEach((k) => { out[k] = localStorage.getItem(k); });
+    const p = me();
+    const blob = new Blob([JSON.stringify({ app: "clippo", v: 2, profile: p || null, data: out })], { type: "application/json" });
+    const a = document.createElement("a"); a.href = URL.createObjectURL(blob);
+    a.download = "clippo-" + (p ? p.id.slice(1) : "invite") + "-" + isoOf(new Date()) + ".json";
     document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-    say("Fichier de sauvegarde téléchargé. Garde-le précieusement !");
+    say("Fichier téléchargé. Garde-le précieusement.");
   });
   $("bkFile").addEventListener("change", async (e) => {
     const f = e.target.files && e.target.files[0]; if (!f) return;
@@ -1081,19 +1219,19 @@ function renderExams() {
       if (f.size > 8e6) throw new Error("big");
       const d = JSON.parse(await f.text());
       if (!d || d.app !== "clippo" || typeof d.data !== "object") throw new Error("fmt");
-      let n = 0; window.__restoring = true;
-      Object.keys(d.data).forEach((k) => { if (k.startsWith("clippo_") && typeof d.data[k] === "string") { try { JSON.parse(d.data[k]); localStorage.setItem(k, d.data[k]); n++; } catch { /* valeur ignorée */ } } });
-      say("" + n + " élément" + (n > 1 ? "s" : "") + " restauré" + (n > 1 ? "s" : "") + ". La page se recharge…");
-      setTimeout(() => location.reload(), 900);
-    } catch { window.__restoring = false; say("Ce fichier n'est pas une sauvegarde Clippo valide.", true); }
+      const fp = d.profile && typeof d.profile.id === "string" && typeof d.profile.name === "string" ? { id: d.profile.id, name: String(d.profile.name).slice(0, 20), color: d.profile.color || COLORS[0], photo: typeof d.profile.photo === "string" && d.profile.photo.startsWith("data:image/") ? d.profile.photo : null, created: d.profile.created || Date.now() } : null;
+      snapshot(); wipe();
+      let n = 0;
+      Object.keys(d.data).forEach((k) => { if (k.startsWith("clippo_") && !isSys(k) && typeof d.data[k] === "string") { try { JSON.parse(d.data[k]); localStorage.setItem(k, d.data[k]); n++; } catch { /* ignoré */ } } });
+      if (fp) { const i = R.list.findIndex((p) => p.id === fp.id); if (i >= 0) R.list[i] = fp; else R.list.push(fp); R.current = fp.id; }
+      localStorage.removeItem(storeKey(R.current));
+      commit(n + " élément" + (n > 1 ? "s" : "") + " restauré" + (n > 1 ? "s" : "") + (fp ? " pour le profil " + fp.id : "") + ".");
+    } catch { window.__restoring = false; say("Ce fichier n'est pas un fichier Clippo valide.", true); }
     e.target.value = "";
   });
-  $("bkWipe").addEventListener("click", () => {
-    if (!confirm("Tout effacer (fiches, cartes, devoirs, examens) ? C'est définitif.")) return;
-    window.__restoring = true;
-    Object.keys(localStorage).filter((k) => k.startsWith("clippo_")).forEach((k) => localStorage.removeItem(k));
-    location.reload();
-  });
+
+  refreshers.profile = render;
+  render();
 })();
 
 /* ---------- Accueil : « Aujourd'hui » ---------- */
@@ -1121,16 +1259,17 @@ refreshers.home = renderHome;
 renderHome();
 (() => { const m = location.hash.match(/^#\/([a-z]+)/); openTab(m ? m[1] : "home", false); })();
 
+/* ---------- Réglages : couleur du fond ---------- */
 (function () {
   const KEY = "clippo_theme";
   function apply(t) {
     if (t && t !== "clair") document.documentElement.setAttribute("data-theme", t); else document.documentElement.removeAttribute("data-theme");
     document.querySelectorAll(".theme-btn").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.theme === (t || "clair"))));
   }
-  let cur = "clair"; try { cur = localStorage.getItem(KEY) || "clair"; } catch {}
+  let cur = "clair"; try { cur = localStorage.getItem(KEY) || "clair"; } catch { /* ignoré */ }
   apply(cur);
   document.querySelectorAll(".theme-btn").forEach((b) => b.addEventListener("click", () => {
-    try { localStorage.setItem(KEY, b.dataset.theme); } catch {}
+    try { localStorage.setItem(KEY, b.dataset.theme); } catch { /* ignoré */ }
     apply(b.dataset.theme);
   }));
 })();
