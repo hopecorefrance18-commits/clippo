@@ -1082,6 +1082,30 @@ const clippoStreak = (() => {
   return { KEY, read, effective, flame, mine: () => effective(read(localStorage.getItem(KEY))) };
 })();
 
+/* ---------- Classement en ligne (optionnel, voir config.js) ---------- */
+const CLOUD = (() => {
+  const c = window.CLIPPO_CLOUD || {};
+  const on = !!(c.url && c.key);
+  const base = on ? String(c.url).replace(/\/+$/, "") + "/rest/v1/" : "";
+  const hdr = on ? { apikey: c.key, Authorization: "Bearer " + c.key, "Content-Type": "application/json" } : {};
+  const rand = (n) => Array.from(crypto.getRandomValues(new Uint8Array(n)), (x) => x.toString(16).padStart(2, "0")).join("");
+  async function rpc(name, body) {
+    const r = await fetch(base + "rpc/" + name, { method: "POST", headers: hdr, body: JSON.stringify(body) });
+    if (!r.ok) throw new Error("http " + r.status);
+    return r;
+  }
+  return {
+    on, rand,
+    ping: (p) => rpc("ping", { p_uid: p.uid, p_secret: p.secret, p_name: p.name, p_color: p.color || null, p_photo: p.photo || null, p_day: isoOf(new Date()) }),
+    remove: (p) => rpc("remove_score", { p_uid: p.uid, p_secret: p.secret }),
+    async ranking() {
+      const r = await fetch(base + "ranking?select=uid,name,color,photo,flames,best&order=flames.desc,best.desc&limit=50", { headers: hdr });
+      if (!r.ok) throw new Error("http " + r.status);
+      return r.json();
+    }
+  };
+})();
+
 /* ---------- Profil (sans compte) ---------- */
 (() => {
   if (!$("profile")) return;
@@ -1167,14 +1191,15 @@ const clippoStreak = (() => {
   }
 
   function create(v) {
-    const p = { id: genId(), name: v.name, color: v.color, photo: v.photo, created: Date.now() };
+    if (R.list.length) { say("Un seul profil par appareil. Supprime l'ancien pour en créer un autre.", true); return; }
+    const p = { id: genId(), uid: CLOUD.rand(8), secret: CLOUD.rand(16), name: v.name, color: v.color, photo: v.photo, created: Date.now() };
     if (R.current) { snapshot(); wipe(); }
     R.list.push(p); R.current = p.id;
     commit("Profil créé. Ton identifiant est " + p.id + ".");
   }
   function edit(v) {
     const p = me(); if (!p) return;
-    Object.assign(p, v); localStorage.setItem(REG, JSON.stringify(R)); render(); say("Profil mis à jour.");
+    Object.assign(p, v); localStorage.setItem(REG, JSON.stringify(R)); render(); syncCloud(); say("Profil mis à jour.");
   }
   function switchTo(id) {
     snapshot(); wipe(); R.current = id; loadStore(id);
@@ -1189,9 +1214,11 @@ const clippoStreak = (() => {
       $("pfMeAvatar").replaceChildren(avatarEl(p, "lg")); $("pfMeName").textContent = p.name; $("pfMeId").textContent = p.id;
       picker($("pfEdit"), p, "Enregistrer", edit);
     }
-    $("pfCreateTitle").textContent = p ? "Créer un autre profil" : "Créer mon profil";
-    $("pfCreate").open = !p;
-    picker($("pfCreateBody"), null, "Créer mon profil", create);
+    const canCreate = R.list.length === 0;
+    $("pfCreate").hidden = !canCreate; $("pfLimit").hidden = canCreate;
+    $("pfLimit").textContent = p ? "Un seul profil par appareil. Pour en créer un autre, supprime d'abord celui-ci (bouton « Supprimer ce profil » en bas de la page, dans la zone dangereuse)." : "Un profil existe déjà sur cet appareil. Connecte-toi avec son identifiant pour le retrouver. Pour en créer un autre, connecte-toi puis supprime-le d'abord.";
+    $("pfCreateTitle").textContent = "Créer mon profil"; $("pfCreate").open = canCreate;
+    if (canCreate) picker($("pfCreateBody"), null, "Créer mon profil", create);
     const chip = $("meChip");
     chip.hidden = !p; chip.replaceChildren();
     if (p) { chip.appendChild(avatarEl(p, "sm")); const n = document.createElement("span"); n.className = "n"; n.textContent = p.name; chip.appendChild(n); const fl = document.createElement("span"); fl.className = "fl"; fl.appendChild(clippoStreak.flame(16)); fl.appendChild(document.createTextNode(String(clippoStreak.mine()))); chip.appendChild(fl); chip.setAttribute("aria-label", "Profil de " + p.name); }
@@ -1214,6 +1241,7 @@ const clippoStreak = (() => {
   $("pfDelete").addEventListener("click", () => {
     const p = me(); if (!p) return;
     if (!confirm("Supprimer le profil « " + p.name + " » et ses données sur cet appareil ? C'est définitif.")) return;
+    if (CLOUD.on && p.uid) { try { CLOUD.remove(p).catch(() => {}); } catch { /* ignoré */ } }
     wipe(); localStorage.removeItem(storeKey(p.id));
     R.list = R.list.filter((x) => x.id !== p.id); R.current = null; loadStore(null);
     commit("Profil supprimé.");
@@ -1223,9 +1251,16 @@ const clippoStreak = (() => {
     window.__restoring = true; const keep = localStorage.getItem(clippoStreak.KEY); wipe(); if (keep) localStorage.setItem(clippoStreak.KEY, keep); location.reload();
   });
 
+  function syncCloud() {
+    const p = me(); if (!CLOUD.on || !p) return;
+    if (!p.uid || !p.secret) { p.uid = p.uid || CLOUD.rand(8); p.secret = p.secret || CLOUD.rand(16); localStorage.setItem(REG, JSON.stringify(R)); }
+    CLOUD.ping(p).catch(() => { /* hors ligne : on réessaiera à la prochaine visite */ });
+  }
+  $("pfPublicNote").hidden = !CLOUD.on;
   window.__pf = { reg: () => R, avatarEl, storeKey };
   refreshers.profile = render;
   render();
+  syncCloud();
 })();
 
 /* ---------- Classement ---------- */
@@ -1248,6 +1283,28 @@ const clippoStreak = (() => {
       return { p, n: S.effective(st), best: (st && st.best) || 0, me: p.id === R.current };
     }).sort((a, b) => b.n - a.n || b.best - a.best || (a.p.created || 0) - (b.p.created || 0));
     const ol = $("rkList"); ol.replaceChildren();
+    const note = document.querySelector(".rk-note");
+    if (CLOUD.on) {
+      note.textContent = "Chargement du classement…"; $("rkEmpty").hidden = true;
+      const mine = R.list.find((p) => p.id === R.current);
+      CLOUD.ranking().then((list) => {
+        ol.replaceChildren();
+        list.forEach((e, i) => {
+          const me = !!(mine && mine.uid === e.uid);
+          const li = document.createElement("li"); li.className = "rk-row" + (me ? " me" : "") + (i === 0 && e.flames > 0 ? " first" : "");
+          const rk = document.createElement("span"); rk.className = "rk-rank"; rk.textContent = String(i + 1);
+          const nm = document.createElement("span"); nm.className = "rk-name"; nm.textContent = e.name + (me ? " (toi)" : "");
+          const fl = document.createElement("span"); fl.className = "rk-fl"; fl.appendChild(S.flame(20)); fl.appendChild(document.createTextNode(" " + e.flames));
+          li.append(rk, pf.avatarEl({ name: e.name, color: e.color, photo: typeof e.photo === "string" && e.photo.startsWith("data:image/") ? e.photo : null }, ""), nm, fl); ol.appendChild(li);
+        });
+        $("rkEmpty").hidden = list.length > 0;
+        note.textContent = "Classement de tous les utilisateurs de Clippo.";
+      }).catch(() => { note.textContent = "Classement en ligne indisponible. Tu vois les profils de cet appareil."; renderLocal(); });
+      return;
+    }
+    note.textContent = "Pour l'instant, le classement compare les profils créés sur cet appareil.";
+    renderLocal();
+    function renderLocal() { ol.replaceChildren();
     rows.forEach((r, i) => {
       const li = document.createElement("li"); li.className = "rk-row" + (r.me ? " me" : "") + (i === 0 && r.n > 0 ? " first" : "");
       const rk = document.createElement("span"); rk.className = "rk-rank"; rk.textContent = String(i + 1);
@@ -1255,7 +1312,7 @@ const clippoStreak = (() => {
       const fl = document.createElement("span"); fl.className = "rk-fl"; fl.appendChild(S.flame(20)); fl.appendChild(document.createTextNode(" " + r.n));
       li.append(rk, pf.avatarEl(r.p, ""), nm, fl); ol.appendChild(li);
     });
-    $("rkEmpty").hidden = rows.length > 0;
+    $("rkEmpty").hidden = rows.length > 0; }
   }
   refreshers.rank = render;
   render();
