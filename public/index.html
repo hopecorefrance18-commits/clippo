@@ -1,0 +1,414 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Clippo – Révise mieux, sans compte</title>
+<meta name="description" content="Fiches de révision, quiz, flashcards, devoirs, examens et Pomodoro. Gratuit, sans compte : tout reste sur ton appareil.">
+<meta name="theme-color" content="#e8eaf7">
+<link rel="canonical" href="https://clippo.uk/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Clippo – Révise mieux, sans compte">
+<meta property="og:description" content="Fiches de révision, quiz, flashcards, devoirs, examens et Pomodoro. Gratuit et sans compte.">
+<meta property="og:url" content="https://clippo.uk/">
+<meta name="twitter:card" content="summary">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='4' fill='%23ffe45c'/%3E%3Cpath d='M20 9v11a5 5 0 0 1-10 0V8a3.4 3.4 0 0 1 6.8 0v11a1.8 1.8 0 0 1-3.6 0V10' fill='none' stroke='%232433d4' stroke-width='2.2' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Young+Serif&family=Schibsted+Grotesk:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;700&family=Courier+Prime:wght@400;700&family=Indie+Flower&family=Lora:wght@400;700&family=Oswald:wght@500;700&family=Pacifico&family=Patrick+Hand&family=Permanent+Marker&family=Shadows+Into+Light&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"WebApplication","name":"Clippo","url":"https://clippo.uk/","applicationCategory":"EducationalApplication","operatingSystem":"Any","inLanguage":"fr","offers":{"@type":"Offer","price":"0","priceCurrency":"EUR"}}</script>
+</head>
+<body>
+<a class="skip" href="#contenu">Aller au contenu</a>
+<div class="shell">
+  <aside class="side">
+    <button class="brand" data-tab="home" type="button" aria-label="Clippo, retour à l'accueil"><svg width="22" height="28" viewBox="0 0 24 30" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M17 8v14a6 6 0 0 1-12 0V6a4 4 0 0 1 8 0v14a2 2 0 0 1-4 0V9"/></svg><span>Clippo</span></button>
+    <nav class="nav" aria-label="Navigation principale">
+      <button class="nav-tab active" data-tab="home" type="button">Accueil</button>
+      <button class="nav-tab" data-tab="revsheet" type="button">Fiches</button>
+      <button class="nav-tab" data-tab="revquiz" type="button">Quiz</button>
+      <button class="nav-tab" data-tab="flash" type="button">Flashcards</button>
+      <button class="nav-tab" data-tab="tasks" type="button">Devoirs</button>
+      <button class="nav-tab" data-tab="exams" type="button">Examens</button>
+      <button class="nav-tab" data-tab="pomo" type="button">Pomodoro</button>
+      <button class="nav-tab" data-tab="backup" type="button">Sauvegarde</button>
+    </nav>
+  </aside>
+<main id="contenu">
+    <section id="home" class="panel active">
+      <div class="home-top">
+        <div class="home-intro">
+          <h1>Ton cours en fiches, puis en quiz.</h1>
+          <p class="lead">Écris tes fiches, fais-toi interroger dessus, note tes devoirs et tes dates d'examen. Pas de compte : tout reste dans ton navigateur.</p>
+          <div class="hero-cta">
+            <button class="primary" data-go="revsheet" type="button">Écrire une fiche</button>
+            <button class="ghost-btn" data-go="revquiz" type="button">Faire un quiz</button>
+          </div>
+        </div>
+        <div id="todayBox" class="sheet-today">
+          <p id="homeDate" class="sheet-date"></p>
+          <h2 id="homeTasksTitle" class="sheet-h">Devoirs</h2>
+          <div id="homeTasks" class="list"></div>
+          <p id="homeTasksEmpty" class="muted-p">Rien de prévu pour l'instant.</p>
+          <h2 class="sheet-h">Examens</h2>
+          <div id="homeExams"></div>
+          <p id="homeExamsEmpty" class="muted-p">Aucun examen noté.</p>
+          <h2 class="sheet-h">À réviser</h2>
+          <div class="sheet-links">
+            <button class="link-btn" data-go="flash" type="button">Flashcards : <span id="homeFc"></span></button>
+          </div>
+          <div class="sheet-links">
+            <button class="link-btn" data-go="pomo" type="button">Pomodoro : <span id="homePomo"></span></button>
+          </div>
+        </div>
+      </div>
+
+      <h2 class="section-h">Les outils</h2>
+      <div class="tool-grid">
+        <button class="tool-card" data-go="revsheet" type="button" style="--tab:var(--t-revsheet)"><strong>Fiches</strong><span>Polices, surlignage, encadrés, export en PDF.</span></button>
+        <button class="tool-card" data-go="revquiz" type="button" style="--tab:var(--t-revquiz)"><strong>Quiz</strong><span>QCM ou réponse libre, tirés de ta fiche.</span></button>
+        <button class="tool-card" data-go="flash" type="button" style="--tab:var(--t-flash)"><strong>Flashcards</strong><span>Les cartes ratées reviennent plus vite.</span></button>
+        <button class="tool-card" data-go="tasks" type="button" style="--tab:var(--t-tasks)"><strong>Devoirs</strong><span>Une liste avec des dates, sur l'accueil.</span></button>
+        <button class="tool-card" data-go="exams" type="button" style="--tab:var(--t-exams)"><strong>Examens</strong><span>Jours restants et plan de révision.</span></button>
+        <button class="tool-card" data-go="pomo" type="button" style="--tab:var(--t-pomo)"><strong>Pomodoro</strong><span>25 minutes de travail, puis une pause.</span></button>
+      </div>
+
+      <h2 class="section-h">En pratique</h2>
+      <ol class="steps">
+        <li><b>Écris ta fiche</b><span>Définitions, mots surlignés, encadrés : tout sert ensuite au quiz.</span></li>
+        <li><b>Interroge-toi</b><span>Clippo pose des questions tirées de ta fiche. Tes erreurs peuvent devenir des flashcards.</span></li>
+        <li><b>Note tes examens</b><span>Un plan de révision jour par jour apparaît.</span></li>
+      </ol>
+    </section>
+
+<section id="revsheet" class="panel">
+      <h1>Tes fiches de révision</h1>
+      <p class="sub">Écris ton cours, surligne, souligne, change de police, ajoute des symboles et des émojis, puis télécharge ta fiche en PDF. Tes fiches restent dans ton navigateur.</p>
+
+      <div class="card">
+        <div class="rf-top">
+          <label class="select"><span>Mes fiches</span><select id="rfSel"></select></label>
+          <label class="select"><span>Fond de la fiche</span>
+            <select id="rfBg">
+              <option value="white">Blanc</option><option value="cream">Papier crème</option><option value="ruled">Cahier (lignes)</option><option value="grid">Petits carreaux</option>
+              <option value="pink">Rose pastel</option><option value="blue">Bleu pastel</option><option value="green">Vert pastel</option><option value="yellow">Jaune post-it</option><option value="dark">Nuit</option>
+            </select>
+          </label>
+          <label class="select"><span>Format</span>
+            <select id="rfOrient"><option value="portrait">A4 portrait</option><option value="landscape">A4 paysage</option></select>
+          </label>
+          <div class="rf-topbtns">
+            <button id="rfNew" class="ghost-btn" type="button">Nouvelle</button>
+            <button id="rfDel" class="ghost-btn" type="button">Supprimer</button>
+          </div>
+        </div>
+
+        <div class="rf-bar" id="rfBar" role="toolbar" aria-label="Mise en forme">
+          <div class="rf-grp" aria-label="Texte">
+            <select id="rfFont" aria-label="Police">
+              <option value="">Police…</option>
+              <option value="Schibsted Grotesk" style="font-family:'Schibsted Grotesk'">Moderne</option>
+              <option value="Young Serif" style="font-family:'Young Serif'">Titre</option>
+              <option value="Caveat" style="font-family:'Caveat'">Manuscrit</option>
+              <option value="Patrick Hand" style="font-family:'Patrick Hand'">Écriture d'écolier</option>
+              <option value="Indie Flower" style="font-family:'Indie Flower'">Cahier</option>
+              <option value="Shadows Into Light" style="font-family:'Shadows Into Light'">Crayon</option>
+              <option value="Permanent Marker" style="font-family:'Permanent Marker'">Marqueur</option>
+              <option value="Pacifico" style="font-family:'Pacifico'">Calligraphie</option>
+              <option value="Lora" style="font-family:'Lora'">Livre</option>
+              <option value="Oswald" style="font-family:'Oswald'">Affiche</option>
+              <option value="Courier Prime" style="font-family:'Courier Prime'">Machine à écrire</option>
+              <option value="Georgia" style="font-family:Georgia">Georgia</option>
+            </select>
+            <select id="rfSize" aria-label="Taille">
+              <option value="">Taille…</option><option value="1">Très petit</option><option value="2">Petit</option><option value="3">Normal</option><option value="4">Grand</option><option value="5">Très grand</option><option value="6">Énorme</option><option value="7">Géant</option>
+            </select>
+            <button type="button" data-cmd="bold" title="Gras" aria-label="Gras"><b>G</b></button>
+            <button type="button" data-cmd="italic" title="Italique" aria-label="Italique"><i>I</i></button>
+            <button type="button" data-cmd="underline" title="Souligné" aria-label="Souligné"><u>S</u></button>
+            <button type="button" data-cmd="strikeThrough" title="Barré" aria-label="Barré"><s>B</s></button>
+          </div>
+
+          <div class="rf-grp" aria-label="Couleur du texte">
+            <span class="rf-lab">Couleur</span>
+            <span id="rfColors" class="rf-sws"></span>
+            <input id="rfColor" type="color" value="#d62828" aria-label="Autre couleur de texte">
+          </div>
+
+          <div class="rf-grp" aria-label="Surligner">
+            <span class="rf-lab">Surligner</span>
+            <span id="rfHl" class="rf-sws"></span>
+            <button type="button" id="rfHlOff" class="rf-wide" title="Enlever le surlignage" aria-label="Enlever le surlignage">Aucun</button>
+          </div>
+
+          <div class="rf-grp" aria-label="Souligner">
+            <span class="rf-lab">Souligner</span>
+            <select id="rfUl" aria-label="Style de soulignement">
+              <option value="solid">Trait</option><option value="double">Double</option><option value="wavy">Ondulé</option><option value="dotted">Pointillé</option><option value="dashed">Tirets</option>
+            </select>
+            <input id="rfUlColor" type="color" value="#e0409a" aria-label="Couleur du soulignement">
+            <button type="button" id="rfUlBtn" class="rf-wide">Souligner</button>
+            <button type="button" id="rfBox" class="rf-wide" title="Encadrer le texte sélectionné">Encadrer</button>
+          </div>
+
+          <div class="rf-grp" aria-label="Paragraphe">
+            <select id="rfBlock" aria-label="Type de texte">
+              <option value="">Type…</option><option value="p">Paragraphe</option><option value="h1">Grand titre</option><option value="h2">Titre</option><option value="h3">Sous-titre</option>
+            </select>
+            <button type="button" class="rf-wide" data-cmd="justifyLeft" title="Aligner à gauche" aria-label="Aligner à gauche">Gauche</button>
+            <button type="button" class="rf-wide" data-cmd="justifyCenter" title="Centrer" aria-label="Centrer">Centre</button>
+            <button type="button" class="rf-wide" data-cmd="justifyRight" title="Aligner à droite" aria-label="Aligner à droite">Droite</button>
+            <button type="button" class="rf-wide" data-cmd="insertUnorderedList" title="Liste à puces" aria-label="Liste à puces">Puces</button>
+            <button type="button" class="rf-wide" data-cmd="insertOrderedList" title="Liste numérotée" aria-label="Liste numérotée">1. 2. 3.</button>
+          </div>
+
+          <div class="rf-grp" aria-label="Blocs">
+            <span class="rf-lab">Blocs</span>
+            <button type="button" class="rf-wide" data-box="def">Définition</button>
+            <button type="button" class="rf-wide" data-box="imp">Important</button>
+            <button type="button" class="rf-wide" data-box="tip">Astuce</button>
+            <button type="button" class="rf-wide" data-box="ex">Exemple</button>
+          </div>
+
+          <div class="rf-grp" aria-label="Annuler">
+            <button type="button" data-cmd="undo" class="rf-wide" title="Annuler" aria-label="Annuler">Annuler</button>
+            <button type="button" data-cmd="redo" class="rf-wide" title="Rétablir" aria-label="Rétablir">Rétablir</button>
+            <button type="button" data-cmd="removeFormat" class="rf-wide" title="Enlever la mise en forme">Effacer le style</button>
+          </div>
+        </div>
+
+        <details class="fc-io rf-sym" open>
+          <summary>Symboles et émojis (clique pour les ajouter dans ta fiche)</summary>
+          <div id="rfCats" class="rf-cats" role="tablist" aria-label="Catégories de symboles"></div>
+          <div id="rfSyms" class="rf-symgrid"></div>
+        </details>
+
+        <div id="rfSheet" class="rf-sheet" data-bg="white">
+          <h2 id="rfTitle" class="rf-title" contenteditable="true" data-ph="Titre de la fiche" spellcheck="false" role="textbox" aria-label="Titre de la fiche"></h2>
+          <div id="rfBody" class="rf-body" contenteditable="true" spellcheck="true" role="textbox" aria-multiline="true" aria-label="Contenu de la fiche"></div>
+        </div>
+
+        <p id="rfMsg" class="status" role="status"></p>
+        <div class="row rf-actions">
+          <button id="rfPdf" class="primary" type="button">Télécharger en PDF</button>
+        </div>
+        <p class="gr-note">Pour le PDF, une fenêtre d'impression s'ouvre : choisis « Enregistrer au format PDF » (ou « Enregistrer en PDF »), puis, si tu les vois, décoche les options « En-têtes et pieds de page » et coche « Graphiques d'arrière-plan » pour garder les couleurs. Seule la fiche est imprimée. Tes fiches sont enregistrées automatiquement dans ce navigateur.</p>
+                      <details id="rfSend" class="rf-send">
+          <summary>Mettre mes fiches sur mon téléphone</summary>
+          <p class="gr-note">1. Ici, crée un code. 2. Envoie-le-toi (WhatsApp, mail, notes…). 3. Sur ton téléphone, ouvre le lien, ou colle le code dans « J'ai un code ».</p>
+          <div class="rf-send-row">
+            <label class="select"><span>Quelles fiches ?</span>
+              <select id="txScope"><option value="one">Cette fiche</option><option value="all">Toutes mes fiches</option></select>
+            </label>
+            <button id="txMake" class="primary" type="button">Créer mon code</button>
+          </div>
+          <div id="txOut" hidden>
+            <textarea id="txCode" readonly rows="4" aria-label="Ton code" spellcheck="false"></textarea>
+            <div class="rf-send-row">
+              <button id="txCopyCode" class="ghost-btn" type="button">Copier le code</button>
+              <button id="txCopyLink" class="ghost-btn" type="button">Copier le lien</button>
+            </div>
+          </div>
+          <h4 class="rf-send-h">J'ai un code</h4>
+          <textarea id="txIn" rows="3" placeholder="Colle ici ton code (ou le lien) …" aria-label="Code à importer" spellcheck="false"></textarea>
+          <div class="rf-send-row"><button id="txImport" class="primary" type="button">Importer mes fiches</button></div>
+          <p id="txMsg" class="status" role="status"></p>
+        </details>
+      </div>
+    </section>
+
+<!-- Quiz de révision -->
+    <section id="revquiz" class="panel">
+      <h1>Teste-toi sur ta fiche</h1>
+      <p class="sub">Clippo lit ta fiche de révision et te crée un quiz : QCM, réponse libre ou les deux. Tout reste sur ton appareil.</p>
+
+      <div class="card">
+        <div id="rqSetup">
+          <div class="rq-grid">
+            <label class="select"><span>Ma fiche</span><select id="rqSel"></select></label>
+            <div class="rq-field"><span class="rq-lab">Type de questions</span>
+              <div class="chips" id="rqMode">
+                <button class="chip active" data-v="mix" type="button">Mélangé</button>
+                <button class="chip" data-v="mcq" type="button">QCM</button>
+                <button class="chip" data-v="free" type="button">Réponse libre</button>
+              </div>
+            </div>
+            <div class="rq-field"><span class="rq-lab">Nombre de questions</span>
+              <div class="chips" id="rqCount">
+                <button class="chip" data-v="5" type="button">5</button>
+                <button class="chip active" data-v="10" type="button">10</button>
+                <button class="chip" data-v="15" type="button">15</button>
+                <button class="chip" data-v="0" type="button">Toutes</button>
+              </div>
+            </div>
+          </div>
+          <p id="rqInfo" class="rq-info"></p>
+          <div class="row rq-actions">
+            <button id="rqStart" class="primary" type="button">Lancer le quiz</button>
+            <button id="rqEdit" class="ghost-btn" type="button">Modifier la fiche</button>
+          </div>
+          <p id="rqBest" class="rq-best"></p>
+          <p class="gr-note">Astuce : les questions sont plus précises si ta fiche contient des définitions écrites « Mot : explication », des mots surlignés, en gras ou soulignés, ou des encadrés Définition.</p>
+        </div>
+
+        <div id="rqPlay" hidden>
+          <div class="rq-head"><span id="rqCnt">Question 1 / 10</span><span id="rqScore">0 juste</span></div>
+          <div class="rq-bar"><i id="rqBarFill"></i></div>
+          <p id="rqKind" class="rq-kind"></p>
+          <h2 id="rqQ" class="rq-q"></h2>
+          <div id="rqOpts" class="rq-opts"></div>
+          <div id="rqFree" class="rq-free" hidden>
+            <input id="rqIn" type="text" placeholder="Écris ta réponse" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Ta réponse">
+            <button id="rqCheck" class="primary" type="button">Valider</button>
+          </div>
+          <div id="rqFb" class="rq-fb" role="status" hidden></div>
+          <div class="row rq-actions">
+            <button id="rqForce" class="ghost-btn" type="button" hidden>Compter comme juste</button>
+            <button id="rqNext" class="primary" type="button" hidden>Suivante</button>
+            <button id="rqQuit" class="ghost-btn" type="button">Arrêter</button>
+          </div>
+        </div>
+
+        <div id="rqEnd" hidden>
+          <div class="rq-final">
+            <p id="rqEmoji" class="rq-emoji"></p>
+            <h2 id="rqFinalScore"></h2>
+            <p id="rqFinalMsg" class="sub"></p>
+          </div>
+          <div id="rqMiss" class="rq-miss"></div>
+          <div class="row rq-actions">
+            <button id="rqAgain" class="primary" type="button">Rejouer</button>
+            <button id="rqRetry" class="ghost-btn" type="button">Refaire mes erreurs</button>
+            <button id="rqToFc" class="ghost-btn" type="button">Erreurs en flashcards</button>
+            <button id="rqBack" class="ghost-btn" type="button">Changer de réglages</button>
+          </div>
+          <p id="rqEndMsg" class="status" role="status"></p>
+        </div>
+      </div>
+    </section>
+
+    <section id="flash" class="panel">
+      <h1>Flashcards</h1>
+      <p class="sub">Une question d'un côté, la réponse de l'autre. Les cartes que tu connais reviennent moins souvent, celles que tu rates reviennent vite.</p>
+      <div class="card">
+        <div class="fc-top">
+          <label class="select"><span>Paquet</span><select id="fcDeck"></select></label>
+          <p id="fcStats" class="fc-stats"></p>
+        </div>
+        <p id="fcEmpty" class="muted-p fc-empty" hidden></p>
+        <button id="fcCard" class="fc-card" type="button" hidden aria-label="Retourner la carte">
+          <span id="fcLeft" class="fc-left"></span>
+          <span class="fc-face fc-front"><small>Question</small><b id="fcFront"></b></span>
+          <span class="fc-face fc-back"><small>Réponse</small><b id="fcBack"></b></span>
+          <span class="fc-hint">Touche pour retourner (ou Espace)</span>
+        </button>
+        <div id="fcAnswerBtns" class="fc-answers" hidden>
+          <button id="fcAgain" class="ghost-btn fc-no" type="button">À revoir</button>
+          <button id="fcGood" class="primary" type="button">Je savais</button>
+        </div>
+        <details class="fc-add" open>
+          <summary>Ajouter des cartes</summary>
+          <form id="fcAdd" class="fc-form" autocomplete="off">
+            <input id="fcDeckIn" type="text" list="fcDecks" maxlength="30" placeholder="Paquet (ex : Histoire)" aria-label="Paquet">
+            <datalist id="fcDecks"></datalist>
+            <input id="fcQ" type="text" maxlength="300" placeholder="Question ou mot" aria-label="Question">
+            <input id="fcA" type="text" maxlength="500" placeholder="Réponse" aria-label="Réponse">
+            <button class="primary" type="submit">Ajouter</button>
+          </form>
+          <p class="gr-note">Plusieurs d'un coup : écris une carte par ligne, « question ; réponse ».</p>
+          <textarea id="fcBulk" rows="3" placeholder="Capitale de l'Italie ; Rome&#10;1789 ; Révolution française" aria-label="Import de plusieurs cartes"></textarea>
+          <div class="btn-row"><button id="fcImport" class="ghost-btn" type="button">Importer ces cartes</button><button id="fcReset" class="ghost-btn" type="button">Tout remettre à réviser</button></div>
+          <p id="fcMsg" class="status" role="status"></p>
+        </details>
+        <details class="fc-add">
+          <summary id="fcListSum">Toutes les cartes</summary>
+          <div id="fcList" class="fc-list"></div>
+        </details>
+      </div>
+    </section>
+
+    <section id="tasks" class="panel">
+      <h1>Devoirs</h1>
+      <p class="sub">Note ce que tu dois faire avec une date limite. Les devoirs urgents s'affichent sur l'accueil.</p>
+      <div class="card">
+        <form id="taskForm" class="task-form" autocomplete="off">
+          <input id="taskText" type="text" maxlength="140" placeholder="Ex : Exercices 4 à 8 page 52" aria-label="Devoir">
+          <input id="taskSubject" type="text" list="taskSubjects" maxlength="30" placeholder="Matière" aria-label="Matière">
+          <datalist id="taskSubjects"></datalist>
+          <input id="taskDate" type="date" aria-label="Pour quand ?">
+          <button class="primary" type="submit">Ajouter</button>
+        </form>
+        <div class="chips">
+          <button id="taskTodoBtn" class="chip active" type="button">À faire</button>
+          <button id="taskDoneBtn" class="chip" type="button">Terminés</button>
+          <button id="taskClear" class="chip" type="button" hidden>Vider les terminés</button>
+        </div>
+        <div id="taskList" class="list"></div>
+        <p id="taskEmpty" class="muted-p"></p>
+      </div>
+    </section>
+
+    <section id="exams" class="panel">
+      <h1>Examens</h1>
+      <p class="sub">Ajoute un contrôle ou un examen : Clippo calcule les jours restants et te propose un plan de révision.</p>
+      <div class="card">
+        <form id="examForm" class="task-form exam-form" autocomplete="off">
+          <input id="examName" type="text" maxlength="60" placeholder="Ex : Contrôle de maths" aria-label="Nom de l'examen">
+          <input id="examDate" type="date" aria-label="Date de l'examen">
+          <button class="primary" type="submit">Ajouter</button>
+        </form>
+        <div id="examList" class="exam-list"></div>
+        <p id="examEmpty" class="muted-p">Aucun examen pour l'instant.</p>
+      </div>
+    </section>
+
+    <section id="pomo" class="panel">
+      <h1>Pomodoro</h1>
+      <p class="sub">Travaille 25 minutes sans te disperser, puis fais une pause. Après 4 sessions, une grande pause.</p>
+      <div class="card po-card">
+        <div id="poModes" class="chips po-modes">
+          <button class="chip active" data-v="focus" type="button">Concentration</button>
+          <button class="chip" data-v="short" type="button">Pause courte</button>
+          <button class="chip" data-v="long" type="button">Pause longue</button>
+        </div>
+        <div id="poRing" class="po-ring"><div class="po-in"><span id="poTime" class="po-time" role="timer" aria-live="off">25:00</span><span id="poLabel" class="po-label"></span></div></div>
+        <div class="btn-row po-btns">
+          <button id="poStart" class="primary" type="button">Démarrer</button>
+          <button id="poReset" class="ghost-btn" type="button">Recommencer</button>
+          <button id="poSkip" class="ghost-btn" type="button">Passer</button>
+        </div>
+        <p id="poToday" class="po-today"></p>
+        <details class="fc-add">
+          <summary>Durées (en minutes)</summary>
+          <div class="po-cfg">
+            <label class="select"><span>Concentration</span><input id="poCfgFocus" type="number" min="1" max="180" inputmode="numeric"></label>
+            <label class="select"><span>Pause courte</span><input id="poCfgShort" type="number" min="1" max="180" inputmode="numeric"></label>
+            <label class="select"><span>Pause longue</span><input id="poCfgLong" type="number" min="1" max="180" inputmode="numeric"></label>
+          </div>
+        </details>
+      </div>
+    </section>
+
+    <section id="backup" class="panel">
+      <h1>Sauvegarde</h1>
+      <p class="sub">Tes données sont enregistrées dans ton navigateur. Si tu changes de téléphone ou d'ordinateur, ou si tu vides ton navigateur, utilise un fichier de sauvegarde.</p>
+      <div class="card">
+        <div class="bk-grid">
+          <div class="bk-box"><h2>Exporter</h2><p class="muted-p">Télécharge un fichier avec tes fiches, cartes, devoirs, examens et scores.</p><button id="bkExport" class="primary" type="button">Télécharger ma sauvegarde</button></div>
+          <div class="bk-box"><h2>Importer</h2><p class="muted-p">Choisis un fichier de sauvegarde Clippo. Il remplace les données de cet appareil.</p><label class="ghost-btn file-btn">Choisir un fichier<input id="bkFile" type="file" accept="application/json,.json"></label></div>
+        </div>
+        <p id="bkMsg" class="status" role="status"></p>
+        <details class="fc-add"><summary>Zone dangereuse</summary><p class="muted-p">Efface toutes les données de Clippo sur cet appareil.</p><button id="bkWipe" class="ghost-btn danger" type="button">Tout effacer</button></details>
+      </div>
+    </section>
+
+</main>
+</div>
+<footer class="site-foot">
+  <p>Clippo est gratuit et sans compte. Tes données restent sur ton appareil. <a href="confidentialite.html">Confidentialité</a></p>
+</footer>
+<script src="app.js" defer></script>
+</body>
+</html>
