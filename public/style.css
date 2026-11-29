@@ -375,3 +375,24 @@ details[open] > summary ~ * { animation: itemIn .2s var(--ease); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }
+/* ---- réglages : thèmes ---- */
+:root { --card: #ffffff; --field: #fbfbff; --hover: #fffbe0; }
+:root[data-theme="nuit"]  { --desk:#0e1020; --page:#171a33; --card:#1d2140; --field:#1d2140; --hover:#2a2f5c; --ink:#eef0ff; --ink-soft:#a9aedb; --blue:#8c9bff; --blue-dark:#aab4ff; --line:#363b6e; --line-soft:#272b55; --red:#ff6b81; --ok:#4cd68f; color-scheme: dark; }
+:root[data-theme="bleu"]  { --desk:#1a2a8c; }
+:root[data-theme="rouge"] { --desk:#8c1f2d; }
+:root[data-theme="vert"]  { --desk:#1f6b4a; }
+:root[data-theme="rose"]  { --desk:#f6d3e4; }
+:root[data-theme="noir"]  { --desk:#0a0a0a; }
+:root[data-theme="nuit"] .primary { color: #0e1020; }
+:root[data-theme="nuit"] .nav-tab { color: #12163a; }
+:root[data-theme="nuit"] .nav-tab.active { color: var(--ink); }
+:root[data-theme="bleu"] .brand, :root[data-theme="rouge"] .brand, :root[data-theme="vert"] .brand, :root[data-theme="noir"] .brand, :root[data-theme="nuit"] .brand,
+:root[data-theme="bleu"] .brand svg, :root[data-theme="rouge"] .brand svg, :root[data-theme="vert"] .brand svg, :root[data-theme="noir"] .brand svg,
+:root[data-theme="bleu"] .site-foot, :root[data-theme="rouge"] .site-foot, :root[data-theme="vert"] .site-foot, :root[data-theme="noir"] .site-foot, :root[data-theme="nuit"] .site-foot,
+:root[data-theme="bleu"] .site-foot a, :root[data-theme="rouge"] .site-foot a, :root[data-theme="vert"] .site-foot a, :root[data-theme="noir"] .site-foot a, :root[data-theme="nuit"] .site-foot a { color: #fff; }
+.themes { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 12px; }
+.theme-btn { all: unset; box-sizing: border-box; cursor: pointer; display: grid; gap: 8px; padding: 10px; border: 1.5px solid var(--line); border-radius: 5px; background: var(--card); font-weight: 700; }
+.theme-btn i { display: block; height: 44px; border-radius: 3px; border: 1px solid rgba(0,0,0,.2); background: var(--sw); }
+.theme-btn[aria-pressed="true"] { border-color: var(--ink); box-shadow: 3px 3px 0 var(--hl); }
+.theme-btn:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
+[data-tab="settings"] { --tab: #e6dcc8; }
