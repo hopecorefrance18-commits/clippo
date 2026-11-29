@@ -1087,7 +1087,7 @@ const CLOUD = (() => {
   const c = window.CLIPPO_CLOUD || {};
   const on = !!(c.url && c.key);
   const base = on ? String(c.url).replace(/\/+$/, "") + "/rest/v1/" : "";
-  const hdr = on ? { apikey: c.key, Authorization: "Bearer " + c.key, "Content-Type": "application/json" } : {};
+  const hdr = on ? Object.assign({ apikey: c.key, "Content-Type": "application/json" }, String(c.key).startsWith("eyJ") ? { Authorization: "Bearer " + c.key } : {}) : {};
   const rand = (n) => Array.from(crypto.getRandomValues(new Uint8Array(n)), (x) => x.toString(16).padStart(2, "0")).join("");
   async function rpc(name, body) {
     const r = await fetch(base + "rpc/" + name, { method: "POST", headers: hdr, body: JSON.stringify(body) });
@@ -1214,9 +1214,19 @@ const CLOUD = (() => {
       $("pfMeAvatar").replaceChildren(avatarEl(p, "lg")); $("pfMeName").textContent = p.name; $("pfMeId").textContent = p.id;
       picker($("pfEdit"), p, "Enregistrer", edit);
     }
+    const loc = $("pfLocalList"); loc.replaceChildren();
+    $("pfLocal").hidden = !(R.list.length && !p);
+    if (!p) R.list.forEach((x) => {
+      const row = document.createElement("div"); row.className = "pf-me";
+      const nm = document.createElement("h2"); nm.textContent = x.name; nm.style.margin = "0";
+      const b1 = document.createElement("button"); b1.type = "button"; b1.className = "primary"; b1.textContent = "Me reconnecter"; b1.addEventListener("click", () => switchTo(x.id));
+      const b2 = document.createElement("button"); b2.type = "button"; b2.className = "ghost-btn danger"; b2.textContent = "Supprimer ce profil"; b2.addEventListener("click", () => deleteProfile(x));
+      const bx = document.createElement("div"); bx.className = "pf-row"; bx.style.margin = "0 0 0 auto"; bx.append(b1, b2);
+      row.append(avatarEl(x, "lg"), nm, bx); loc.appendChild(row);
+    });
     const canCreate = R.list.length === 0;
     $("pfCreate").hidden = !canCreate; $("pfLimit").hidden = canCreate;
-    $("pfLimit").textContent = p ? "Un seul profil par appareil. Pour en créer un autre, supprime d'abord celui-ci (bouton « Supprimer ce profil » en bas de la page, dans la zone dangereuse)." : "Un profil existe déjà sur cet appareil. Connecte-toi avec son identifiant pour le retrouver. Pour en créer un autre, connecte-toi puis supprime-le d'abord.";
+    $("pfLimit").textContent = p ? "Un seul profil par appareil. Pour en créer un autre, supprime d'abord celui-ci (bouton « Supprimer ce profil » en bas de la page, dans la zone dangereuse)." : "Un seul profil par appareil. Pour en créer un autre, supprime d'abord celui qui existe déjà.";
     $("pfCreateTitle").textContent = "Créer mon profil"; $("pfCreate").open = canCreate;
     if (canCreate) picker($("pfCreateBody"), null, "Créer mon profil", create);
     const chip = $("meChip");
@@ -1238,14 +1248,14 @@ const CLOUD = (() => {
     const t = $("pfMeId").textContent;
     try { await navigator.clipboard.writeText(t); say("Identifiant copié : " + t); } catch { window.prompt("Copie l'identifiant :", t); }
   });
-  $("pfDelete").addEventListener("click", () => {
-    const p = me(); if (!p) return;
+  function deleteProfile(p) {
     if (!confirm("Supprimer le profil « " + p.name + " » et ses données sur cet appareil ? C'est définitif.")) return;
     if (CLOUD.on && p.uid) { try { CLOUD.remove(p).catch(() => {}); } catch { /* ignoré */ } }
-    wipe(); localStorage.removeItem(storeKey(p.id));
-    R.list = R.list.filter((x) => x.id !== p.id); R.current = null; loadStore(null);
+    if (p.id === R.current) { wipe(); localStorage.removeItem(storeKey(p.id)); R.list = R.list.filter((x) => x.id !== p.id); R.current = null; loadStore(null); }
+    else { localStorage.removeItem(storeKey(p.id)); R.list = R.list.filter((x) => x.id !== p.id); }
     commit("Profil supprimé.");
-  });
+  }
+  $("pfDelete").addEventListener("click", () => { const p = me(); if (p) deleteProfile(p); });
   $("bkWipe").addEventListener("click", () => {
     if (!confirm("Effacer les fiches, cartes, devoirs et examens de ce profil ? C'est définitif.")) return;
     window.__restoring = true; const keep = localStorage.getItem(clippoStreak.KEY); wipe(); if (keep) localStorage.setItem(clippoStreak.KEY, keep); location.reload();
