@@ -24,7 +24,7 @@ function dateLabel(iso) {
 }
 
 /* ---------- Navigation ---------- */
-const PANELS = ["home", "revsheet", "revquiz", "flash", "tasks", "exams", "pomo", "settings", "profile"];
+const PANELS = ["home", "revsheet", "revquiz", "flash", "tasks", "exams", "pomo", "rank", "settings", "profile"];
 const refreshers = {}; // id -> fonction appelée à l'ouverture de l'onglet
 function openTab(id, push) {
   if (!PANELS.includes(id)) id = "home";
@@ -1062,6 +1062,26 @@ function renderExams() {
   paint();
 })();
 
+/* ---------- Flammes (série de jours) ---------- */
+const clippoStreak = (() => {
+  const KEY = "clippo_streak";
+  const today = () => isoOf(new Date());
+  const yest = () => { const d = new Date(); d.setDate(d.getDate() - 1); return isoOf(d); };
+  const read = (raw) => { try { const s = JSON.parse(raw); if (s && typeof s.count === "number" && typeof s.last === "string") return s; } catch { /* ignoré */ } return null; };
+  const effective = (s) => (s && (s.last === today() || s.last === yest()) ? s.count : 0);
+  function flame(size) {
+    const NS = "http://www.w3.org/2000/svg", s = document.createElementNS(NS, "svg");
+    s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("width", size); s.setAttribute("height", size); s.setAttribute("aria-hidden", "true"); s.setAttribute("class", "flame");
+    s.innerHTML = '<path d="M12 2c1 3.5 5 5.5 5 10.5a5 5 0 0 1-10 0c0-2 1-3.2 2-4.2.2 1.2.8 2 1.8 2.4C10.3 7.8 10.5 4.6 12 2z" fill="#f26a1b"/><path d="M12 21a3 3 0 0 1-3-3c0-1.6 1.2-2.4 2-3.5.3.8.8 1.2 1.3 1.4.3-.9.7-1.9.7-2.9 1.3 1 2 2.2 2 3.7A3 3 0 0 1 12 21z" fill="#ffd23f"/>';
+    return s;
+  }
+  let s = read(localStorage.getItem(KEY));
+  if (!s) s = { count: 1, last: today(), best: 1 };
+  else if (s.last !== today()) { s.count = s.last === yest() ? s.count + 1 : 1; s.last = today(); s.best = Math.max(s.best || 0, s.count); }
+  try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* ignoré */ }
+  return { KEY, read, effective, flame, mine: () => effective(read(localStorage.getItem(KEY))) };
+})();
+
 /* ---------- Profil (sans compte) ---------- */
 (() => {
   if (!$("profile")) return;
@@ -1174,7 +1194,7 @@ function renderExams() {
     picker($("pfCreateBody"), null, "Créer mon profil", create);
     const chip = $("meChip");
     chip.hidden = !p; chip.replaceChildren();
-    if (p) { chip.appendChild(avatarEl(p, "sm")); const n = document.createElement("span"); n.className = "n"; n.textContent = p.name; chip.appendChild(n); chip.setAttribute("aria-label", "Profil de " + p.name); }
+    if (p) { chip.appendChild(avatarEl(p, "sm")); const n = document.createElement("span"); n.className = "n"; n.textContent = p.name; chip.appendChild(n); const fl = document.createElement("span"); fl.className = "fl"; fl.appendChild(clippoStreak.flame(16)); fl.appendChild(document.createTextNode(String(clippoStreak.mine()))); chip.appendChild(fl); chip.setAttribute("aria-label", "Profil de " + p.name); }
   }
 
   $("pfConnectBtn").addEventListener("click", () => {
@@ -1200,10 +1220,44 @@ function renderExams() {
   });
   $("bkWipe").addEventListener("click", () => {
     if (!confirm("Effacer les fiches, cartes, devoirs et examens de ce profil ? C'est définitif.")) return;
-    window.__restoring = true; wipe(); location.reload();
+    window.__restoring = true; const keep = localStorage.getItem(clippoStreak.KEY); wipe(); if (keep) localStorage.setItem(clippoStreak.KEY, keep); location.reload();
   });
 
+  window.__pf = { reg: () => R, avatarEl, storeKey };
   refreshers.profile = render;
+  render();
+})();
+
+/* ---------- Classement ---------- */
+(() => {
+  if (!$("rank")) return;
+  const S = clippoStreak, flames = (n) => n + " flamme" + (n > 1 ? "s" : "");
+  function render() {
+    const pf = window.__pf, R = pf.reg(), mineN = S.mine();
+    const box = $("rkMine"); box.replaceChildren();
+    const big = document.createElement("div"); big.className = "rk-flame"; big.appendChild(S.flame(54)); box.appendChild(big);
+    const t = document.createElement("div");
+    const h = document.createElement("p"); h.className = "rk-n"; h.textContent = flames(mineN);
+    const d = document.createElement("p"); d.className = "muted-p"; d.style.margin = "0";
+    d.textContent = R.current ? (mineN > 1 ? "Ta série continue. Reviens demain pour passer à " + flames(mineN + 1) + "." : "Ta série commence. Reviens demain pour avoir 2 flammes.") : "Crée un profil pour apparaître dans le classement avec ton pseudo et ta photo.";
+    t.appendChild(h); t.appendChild(d); box.appendChild(t);
+    const rows = R.list.map((p) => {
+      let st = null;
+      if (p.id === R.current) st = S.read(localStorage.getItem(S.KEY));
+      else { try { const o = JSON.parse(localStorage.getItem(pf.storeKey(p.id))); st = S.read(o && o[S.KEY]); } catch { /* ignoré */ } }
+      return { p, n: S.effective(st), best: (st && st.best) || 0, me: p.id === R.current };
+    }).sort((a, b) => b.n - a.n || b.best - a.best || (a.p.created || 0) - (b.p.created || 0));
+    const ol = $("rkList"); ol.replaceChildren();
+    rows.forEach((r, i) => {
+      const li = document.createElement("li"); li.className = "rk-row" + (r.me ? " me" : "") + (i === 0 && r.n > 0 ? " first" : "");
+      const rk = document.createElement("span"); rk.className = "rk-rank"; rk.textContent = String(i + 1);
+      const nm = document.createElement("span"); nm.className = "rk-name"; nm.textContent = r.p.name + (r.me ? " (toi)" : "");
+      const fl = document.createElement("span"); fl.className = "rk-fl"; fl.appendChild(S.flame(20)); fl.appendChild(document.createTextNode(" " + r.n));
+      li.append(rk, pf.avatarEl(r.p, ""), nm, fl); ol.appendChild(li);
+    });
+    $("rkEmpty").hidden = rows.length > 0;
+  }
+  refreshers.rank = render;
   render();
 })();
 
