@@ -413,8 +413,11 @@
           <details class="fc-add"><summary>Modifier mon pseudo ou ma photo</summary><div id="pfEdit"></div></details>
         </div>
 
+        <p id="pfLimit" class="rk-mine pf-limit" hidden></p>
+
         <details id="pfCreate" class="card pf-card" open>
           <summary id="pfCreateTitle">Créer mon profil</summary>
+          <p id="pfPublicNote" class="muted-p" hidden>Ton pseudo, ta photo et ton nombre de flammes sont visibles par tous les utilisateurs dans le classement. N'utilise pas ton nom complet et choisis une photo que tu acceptes de montrer.</p>
           <div id="pfCreateBody"></div>
         </details>
 
@@ -464,6 +467,7 @@
 <footer class="site-foot">
   <p>Clippo est gratuit et sans compte. Tes données restent sur ton appareil. <a href="confidentialite.html">Confidentialité</a></p>
 </footer>
+<script src="config.js"></script>
 <script src="app.js" defer></script>
 </body>
 </html>
