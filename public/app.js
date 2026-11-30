@@ -12,6 +12,27 @@ const store = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* stockage plein ou bloqué */ } }
 };
 const uidOf = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+
+/* ---------- Compteurs d'activité (affichés quand on ouvre un profil du classement) ---------- */
+const COUNT_KEY = "clippo_counters"; // cumulés : ne baissent pas quand on supprime une carte ou une fiche
+function bumpCount(kind, n) {
+  n = Math.floor(Number(n)); if (!(n > 0)) return;
+  const c = store.get(COUNT_KEY, {}) || {};
+  c[kind] = Math.min(1e6, (parseInt(c[kind], 10) || 0) + n);
+  store.set(COUNT_KEY, c);
+}
+// get(clé) renvoie le texte brut stocké ; sert pour ce profil comme pour ceux enregistrés sur l'appareil
+function clippoStatsFrom(get) {
+  const j = (k) => { try { return JSON.parse(get(k) || "null"); } catch { return null; } };
+  const n = (v) => Math.max(0, parseInt(v, 10) || 0);
+  const c = j(COUNT_KEY) || {}, cards = j("clippo_flashcards"), sh = j("clippo_revsheets"), qz = j("clippo_quizstats");
+  const real = (sh && Array.isArray(sh.list) ? sh.list : []).filter((f) => f && typeof f.html === "string" && !f.html.includes("Écris ton cours ici")).length;
+  let plays = 0;
+  if (qz && typeof qz === "object") Object.keys(qz).forEach((k) => { plays += (qz[k] && n(qz[k].plays)) || 0; });
+  // max(compteur, ce qui existe déjà) : les anciens profils sont comptés dès maintenant
+  return { fc: Math.max(n(c.fc), Array.isArray(cards) ? cards.length : 0), quiz: Math.max(n(c.quiz), plays), sheets: Math.max(n(c.sheets), real) };
+}
+const clippoMyStats = () => clippoStatsFrom((k) => localStorage.getItem(k));
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 function dateLabel(iso) {
   if (!iso) return { label: "Sans date", cls: "none", rank: 9e3 };
@@ -140,6 +161,7 @@ function fcAnswer(good) {
     if (!q || !a) { ($("fcQ").value.trim() ? $("fcA") : $("fcQ")).focus(); return; }
     if (fcCards.length >= FC_MAX) { $("fcMsg").textContent = "Limite de " + FC_MAX + " cartes atteinte."; return; }
     fcCards.push({ id: uidOf(), q: q.slice(0, 300), a: a.slice(0, 500), deck: d.slice(0, 30), box: 1, due: 0, star: false });
+    bumpCount("fc", 1);
     fcSave(); $("fcQ").value = ""; $("fcA").value = ""; $("fcMsg").textContent = "Carte ajoutée."; fcDeckSel = d.slice(0, 30); fcRender(); renderHome(); $("fcQ").focus();
   });
   $("fcImport").addEventListener("click", () => {
@@ -150,7 +172,7 @@ function fcAnswer(good) {
       if (m && fcCards.length < FC_MAX) { fcCards.push({ id: uidOf(), q: m[1].trim().slice(0, 300), a: m[2].trim().slice(0, 500), deck: d.slice(0, 30), box: 1, due: 0, star: false }); n++; }
     });
     $("fcMsg").textContent = n ? "" + n + " carte" + (n > 1 ? "s" : "") + " importée" + (n > 1 ? "s" : "") + "." : "Aucune ligne reconnue : écris « question ; réponse » sur chaque ligne.";
-    if (n) { $("fcBulk").value = ""; fcSave(); fcDeckSel = d.slice(0, 30); fcRender(); renderHome(); }
+    if (n) { bumpCount("fc", n); $("fcBulk").value = ""; fcSave(); fcDeckSel = d.slice(0, 30); fcRender(); renderHome(); }
   });
   $("fcReset").addEventListener("click", () => { fcCards.forEach((c) => { if (!fcDeckSel || c.deck === fcDeckSel) { c.box = 1; c.due = 0; } }); fcSave(); fcRender(); renderHome(); });
   document.addEventListener("keydown", (e) => {
@@ -274,7 +296,7 @@ function fcAnswer(good) {
   $("rfNew").addEventListener("click", () => {
     saveNow();
     if (data.list.length >= MAX) { say(`Limite de ${MAX} fiches atteinte.`, true); return; }
-    const f = blank(); data.list.push(f); show(f); persist(); title.focus();
+    const f = blank(); data.list.push(f); bumpCount("sheets", 1); show(f); persist(); title.focus();
   });
   $("rfDel").addEventListener("click", () => {
     if (!confirm("Supprimer cette fiche ?")) return;
@@ -302,7 +324,7 @@ function fcAnswer(good) {
         };
         data.list.push(last); n += 1;
       });
-      if (last) { show(last); persist(); }
+      if (last) { bumpCount("sheets", n); show(last); persist(); }
       return n;
     }
   };
@@ -692,6 +714,7 @@ function fcAnswer(good) {
   function saveStat(id, pct) {
     const d = stats(); const s = d[id] || { best: 0, plays: 0 };
     s.plays += 1; s.best = Math.max(s.best, pct); s.last = pct; d[id] = s;
+    bumpCount("quiz", 1);
     try { localStorage.setItem(STAT_KEY, JSON.stringify(d)); } catch { /* ignoré */ }
   }
 
@@ -834,6 +857,7 @@ function fcAnswer(good) {
         fcCards.unshift({ id: "q" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), q: q.slice(0, 200), a: a.slice(0, 300), known: false, star: false, deck, box: 1, due: 0 });
         added += 1;
       });
+      bumpCount("fc", added);
       fcSave(); fcRender();
       $("rqEndMsg").textContent = added ? "" + added + " flashcard" + (added > 1 ? "s ajoutées" : " ajoutée") + " dans le paquet « " + deck + " »." : "Ces cartes sont déjà dans tes flashcards.";
     } catch { $("rqEndMsg").textContent = "Impossible d'ajouter les flashcards."; }
@@ -1098,6 +1122,13 @@ const CLOUD = (() => {
     on, rand,
     ping: (p) => rpc("ping", { p_uid: p.uid, p_secret: p.secret, p_name: p.name, p_color: p.color || null, p_photo: p.photo || null, p_day: isoOf(new Date()) }),
     remove: (p) => rpc("remove_score", { p_uid: p.uid, p_secret: p.secret }),
+    pingStats: (p, s) => rpc("ping_stats", { p_uid: p.uid, p_secret: p.secret, p_created: p.created || null, p_fc: s.fc, p_quiz: s.quiz, p_sheets: s.sheets }),
+    dropStats: (p) => rpc("delete_stats", { p_uid: p.uid, p_secret: p.secret }),
+    async stats(uid) {
+      const r = await fetch(base + "profile_stats_public?select=created,fc,quiz,sheets&limit=1&uid=eq." + encodeURIComponent(uid), { headers: hdr });
+      if (!r.ok) throw new Error("http " + r.status);
+      return (await r.json())[0] || null;
+    },
     sid: (p) => String(p.id).replace(/^#/, ""),
     async reg(p, pin, data) { return (await rpc("acc_register", { p_id: this.sid(p), p_pin: pin, p_secret: p.secret, p_uid: p.uid, p_name: p.name, p_color: p.color || null, p_photo: p.photo || null, p_created: p.created || Date.now(), p_data: data })).json(); },
     async load(id, pin) { return (await rpc("acc_load", { p_id: id, p_pin: pin })).json(); },
@@ -1290,7 +1321,7 @@ const CLOUD = (() => {
   });
   function deleteProfile(p) {
     if (!confirm("Supprimer le profil « " + p.name + " » et ses données sur cet appareil ? C'est définitif.")) return;
-    if (CLOUD.on && p.uid) { try { (p.cloud ? CLOUD.delAcc(p) : CLOUD.remove(p)).catch(() => {}); } catch { /* ignoré */ } }
+    if (CLOUD.on && p.uid) { try { (p.cloud ? CLOUD.delAcc(p) : CLOUD.remove(p)).catch(() => {}); CLOUD.dropStats(p).catch(() => {}); } catch { /* ignoré */ } }
     if (p.id === R.current) { wipe(); localStorage.removeItem(storeKey(p.id)); R.list = R.list.filter((x) => x.id !== p.id); R.current = null; loadStore(null); }
     else { localStorage.removeItem(storeKey(p.id)); R.list = R.list.filter((x) => x.id !== p.id); }
     commit("Profil supprimé.");
@@ -1301,10 +1332,19 @@ const CLOUD = (() => {
     window.__restoring = true; const keep = localStorage.getItem(clippoStreak.KEY); wipe(); if (keep) localStorage.setItem(clippoStreak.KEY, keep); location.reload();
   });
 
+  let lastStats = "";
+  function pushStats(force) {
+    const p = me(); if (!CLOUD.on || !p || !p.uid || !p.secret) return;
+    flush();
+    const s = clippoMyStats(), k = JSON.stringify(s);
+    if (!force && k === lastStats) return;
+    CLOUD.pingStats(p, s).then(() => { lastStats = k; }).catch(() => { /* hors ligne : on réessaiera */ });
+  }
   function syncCloud() {
     const p = me(); if (!CLOUD.on || !p) return;
     if (!p.uid || !p.secret) { p.uid = p.uid || CLOUD.rand(8); p.secret = p.secret || CLOUD.rand(16); localStorage.setItem(REG, JSON.stringify(R)); }
     CLOUD.ping(p).catch(() => { /* hors ligne : on réessaiera à la prochaine visite */ });
+    pushStats(true);
   }
   let syncReady = false, syncBusy = false, warned = false;
   async function pushIfChanged() {
@@ -1329,8 +1369,8 @@ const CLOUD = (() => {
       syncReady = true; await pushIfChanged();
     } catch { /* hors ligne */ }
   }
-  setInterval(() => { if (!document.hidden) pushIfChanged(); }, 30000);
-  document.addEventListener("visibilitychange", () => { if (document.hidden) pushIfChanged(); });
+  setInterval(() => { if (!document.hidden) { pushIfChanged(); pushStats(); } }, 30000);
+  document.addEventListener("visibilitychange", () => { if (document.hidden) { pushIfChanged(); pushStats(); } });
   $("pfConnectPin").hidden = !CLOUD.on;
   $("pfPublicNote").hidden = !CLOUD.on;
   window.__pf = { reg: () => R, avatarEl, storeKey };
@@ -1344,6 +1384,50 @@ const CLOUD = (() => {
 (() => {
   if (!$("rank")) return;
   const S = clippoStreak, flames = (n) => n + " flamme" + (n > 1 ? "s" : "");
+  const fmtDate = (ms) => { const d = new Date(Number(ms)); return ms && !isNaN(d) ? d.toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" }) : null; };
+  let dlg = null;
+  // info : { name, color, photo, flames, me, created, stats } — stats peut être une promesse (profil d'un autre utilisateur)
+  function openProfile(info) {
+    if (!dlg) {
+      dlg = document.createElement("dialog"); dlg.className = "rk-dialog"; dlg.setAttribute("aria-labelledby", "rkDlgName");
+      dlg.addEventListener("click", (e) => { if (e.target === dlg) dlg.close(); });
+      document.body.appendChild(dlg);
+    }
+    const head = document.createElement("div"); head.className = "rk-dlg-head";
+    const who = document.createElement("div");
+    const nm = document.createElement("h2"); nm.id = "rkDlgName"; nm.textContent = info.name + (info.me ? " (toi)" : "");
+    const fl = document.createElement("p"); fl.className = "rk-dlg-fl"; fl.appendChild(S.flame(18)); fl.appendChild(document.createTextNode(" " + flames(info.flames || 0)));
+    who.append(nm, fl); head.append(window.__pf.avatarEl({ name: info.name, color: info.color, photo: info.photo }, "lg"), who);
+    const since = document.createElement("p"); since.className = "muted-p rk-dlg-since";
+    const grid = document.createElement("div"); grid.className = "rk-stats";
+    const close = document.createElement("button"); close.type = "button"; close.className = "ghost-btn"; close.textContent = "Fermer"; close.addEventListener("click", () => dlg.close());
+    const bar = document.createElement("div"); bar.className = "rk-dlg-bar"; bar.appendChild(close);
+    dlg.replaceChildren(head, since, grid, bar);
+    function fill(res) {
+      grid.replaceChildren();
+      const created = fmtDate(res && res.created) || fmtDate(info.created);
+      since.textContent = created ? "Profil créé le " + created : "Date de création inconnue";
+      if (!res || !res.stats) { const m = document.createElement("p"); m.className = "muted-p"; m.style.gridColumn = "1 / -1"; m.textContent = "Les statistiques de ce profil ne sont pas encore disponibles. Elles apparaîtront après sa prochaine visite sur Clippo."; grid.appendChild(m); return; }
+      const s = res.stats, pl = (n, one, many) => (n > 1 ? many : one);
+      [[s.fc, pl(s.fc, "flashcard créée", "flashcards créées")], [s.quiz, pl(s.quiz, "quiz fait", "quiz faits")], [s.sheets, pl(s.sheets, "fiche de révision faite", "fiches de révision faites")]].forEach(([n, label]) => {
+        const t = document.createElement("div"); t.className = "rk-stat";
+        const b = document.createElement("strong"); b.textContent = String(n || 0); const l = document.createElement("span"); l.textContent = label;
+        t.append(b, l); grid.appendChild(t);
+      });
+    }
+    if (info.stats && typeof info.stats.then === "function") {
+      since.textContent = "Chargement…";
+      info.stats.then((r) => fill(r ? { created: r.created, stats: { fc: r.fc, quiz: r.quiz, sheets: r.sheets } } : null), () => { grid.replaceChildren(); since.textContent = "Impossible de charger ce profil. Vérifie ta connexion."; });
+    } else fill({ created: info.created, stats: info.stats });
+    if (!dlg.open) dlg.showModal();
+    close.focus();
+  }
+  function makeClickable(li, name, getInfo) {
+    li.classList.add("rk-click"); li.tabIndex = 0; li.setAttribute("role", "button"); li.setAttribute("aria-label", "Voir le profil de " + name);
+    const go = () => { try { window.dispatchEvent(new Event("pagehide")); } catch { /* ignoré */ } openProfile(getInfo()); };
+    li.addEventListener("click", go);
+    li.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } });
+  }
   function render() {
     const pf = window.__pf, R = pf.reg(), mineN = S.mine();
     const box = $("rkMine"); box.replaceChildren();
@@ -1354,10 +1438,10 @@ const CLOUD = (() => {
     d.textContent = R.current ? (mineN > 1 ? "Ta série continue. Reviens demain pour passer à " + flames(mineN + 1) + "." : "Ta série commence. Reviens demain pour avoir 2 flammes.") : "Crée un profil pour apparaître dans le classement avec ton pseudo et ta photo.";
     t.appendChild(h); t.appendChild(d); box.appendChild(t);
     const rows = R.list.map((p) => {
-      let st = null;
-      if (p.id === R.current) st = S.read(localStorage.getItem(S.KEY));
-      else { try { const o = JSON.parse(localStorage.getItem(pf.storeKey(p.id))); st = S.read(o && o[S.KEY]); } catch { /* ignoré */ } }
-      return { p, n: S.effective(st), best: (st && st.best) || 0, me: p.id === R.current };
+      let st = null, stats = null;
+      if (p.id === R.current) { st = S.read(localStorage.getItem(S.KEY)); stats = clippoMyStats(); }
+      else { try { const o = JSON.parse(localStorage.getItem(pf.storeKey(p.id))); st = S.read(o && o[S.KEY]); stats = clippoStatsFrom((k) => (o && o[k]) || null); } catch { /* ignoré */ } }
+      return { p, n: S.effective(st), best: (st && st.best) || 0, me: p.id === R.current, stats };
     }).sort((a, b) => b.n - a.n || b.best - a.best || (a.p.created || 0) - (b.p.created || 0));
     const ol = $("rkList"); ol.replaceChildren();
     const note = document.querySelector(".rk-note");
@@ -1372,7 +1456,9 @@ const CLOUD = (() => {
           const rk = document.createElement("span"); rk.className = "rk-rank"; rk.textContent = String(i + 1);
           const nm = document.createElement("span"); nm.className = "rk-name"; nm.textContent = e.name + (me ? " (toi)" : "");
           const fl = document.createElement("span"); fl.className = "rk-fl"; fl.appendChild(S.flame(20)); fl.appendChild(document.createTextNode(" " + e.flames));
-          li.append(rk, pf.avatarEl({ name: e.name, color: e.color, photo: typeof e.photo === "string" && e.photo.startsWith("data:image/") ? e.photo : null }, ""), nm, fl); ol.appendChild(li);
+          const photo = typeof e.photo === "string" && e.photo.startsWith("data:image/") ? e.photo : null;
+          li.append(rk, pf.avatarEl({ name: e.name, color: e.color, photo }, ""), nm, fl); ol.appendChild(li);
+          makeClickable(li, e.name, () => ({ name: e.name, color: e.color, photo, flames: e.flames, me, created: me ? mine.created : null, stats: me ? clippoMyStats() : CLOUD.stats(e.uid) }));
         });
         $("rkEmpty").hidden = list.length > 0;
         note.textContent = "Classement de tous les utilisateurs de Clippo.";
@@ -1388,6 +1474,7 @@ const CLOUD = (() => {
       const nm = document.createElement("span"); nm.className = "rk-name"; nm.textContent = r.p.name + (r.me ? " (toi)" : "");
       const fl = document.createElement("span"); fl.className = "rk-fl"; fl.appendChild(S.flame(20)); fl.appendChild(document.createTextNode(" " + r.n));
       li.append(rk, pf.avatarEl(r.p, ""), nm, fl); ol.appendChild(li);
+      makeClickable(li, r.p.name, () => ({ name: r.p.name, color: r.p.color, photo: r.p.photo, flames: r.n, me: r.me, created: r.p.created, stats: r.me ? clippoMyStats() : r.stats }));
     });
     $("rkEmpty").hidden = rows.length > 0; }
   }
