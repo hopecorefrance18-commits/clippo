@@ -410,6 +410,7 @@
           <div class="pf-row">
             <button id="pfSignOut" class="ghost-btn" type="button">Se déconnecter</button>
           </div>
+          <p id="pfNoCloud" class="muted-p" hidden>Ce profil a été créé avant la sauvegarde en ligne : il reste sur cet appareil. Supprime-le puis recrée-le avec un PIN pour pouvoir le retrouver ailleurs.</p>
           <details class="fc-add"><summary>Modifier mon pseudo ou ma photo</summary><div id="pfEdit"></div></details>
         </div>
 
@@ -423,15 +424,16 @@
 
         <details id="pfCreate" class="card pf-card" open>
           <summary id="pfCreateTitle">Créer mon profil</summary>
-          <p id="pfPublicNote" class="muted-p" hidden>Ton pseudo, ta photo et ton nombre de flammes sont visibles par tous les utilisateurs dans le classement. N'utilise pas ton nom complet et choisis une photo que tu acceptes de montrer.</p>
+          <p id="pfPublicNote" class="muted-p" hidden>Ton pseudo, ta photo et ton nombre de flammes sont visibles par tous dans le classement : n'utilise pas ton nom complet et choisis une photo que tu acceptes de montrer. Tes fiches, flashcards et devoirs sont enregistrés en ligne pour retrouver ton profil sur un autre appareil ; ils sont protégés par ton identifiant et ton PIN, mais ne sont pas chiffrés.</p>
           <div id="pfCreateBody"></div>
         </details>
 
         <div class="card">
           <h2 class="pf-sep">Se connecter à un profil grâce à l'identifiant</h2>
-          <p class="muted-p">Entre l'identifiant d'un profil créé sur cet appareil (par exemple #789dG67). Tes fiches, flashcards et devoirs de ce profil reviennent.</p>
+          <p class="muted-p">Entre ton identifiant (par exemple #789dG67) et ton PIN à 4 chiffres. Tes fiches, flashcards et devoirs reviennent, sur n'importe quel appareil.</p>
           <div class="pf-connect">
             <input id="pfConnectId" type="text" placeholder="#789dG67" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="12" aria-label="Identifiant du profil">
+            <input id="pfConnectPin" type="password" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="PIN" aria-label="Code PIN à 4 chiffres" hidden>
             <button id="pfConnectBtn" class="primary" type="button">Se connecter</button>
           </div>
         </div>
