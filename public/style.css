@@ -464,6 +464,21 @@ details.fc-add > summary ~ * { margin-top: 14px; }
 .rk-name { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rk-fl { display: inline-flex; align-items: center; gap: 2px; font-weight: 800; font-size: 1.05rem; }
 .rk-note { margin-top: 18px; font-size: .9rem; }
+.rk-row.rk-click { cursor: pointer; }
+.rk-row.rk-click:hover { background: var(--line-soft); }
+.rk-row.rk-click:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
+.rk-dialog { width: min(420px, calc(100vw - 32px)); padding: 24px; border: 1.5px solid var(--ink); border-radius: 8px; background: var(--card); color: var(--ink); box-shadow: 4px 4px 0 var(--hl); }
+.rk-dialog::backdrop { background: rgba(18, 22, 58, .45); }
+.rk-dlg-head { display: flex; align-items: center; gap: 16px; }
+.rk-dlg-head h2 { margin: 0 0 4px; overflow-wrap: anywhere; }
+.rk-dlg-fl { display: inline-flex; align-items: center; margin: 0; font-weight: 800; }
+.rk-dlg-since { margin: 14px 0 0; }
+.rk-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 14px; }
+.rk-stat { display: grid; gap: 4px; align-content: start; padding: 12px 8px; border: 1.5px solid var(--line); border-radius: 6px; text-align: center; }
+.rk-stat strong { font: 400 1.8rem/1 "Young Serif", Georgia, serif; }
+.rk-stat span { font-size: .8rem; line-height: 1.25; }
+.rk-dlg-bar { display: flex; justify-content: flex-end; margin-top: 18px; }
+@media (max-width: 420px) { .rk-stats { grid-template-columns: 1fr; } .rk-stat { grid-template-columns: auto 1fr; align-items: center; text-align: left; gap: 12px; } }
 @media (max-width: 700px) { .rk-mine { padding: 14px 16px; } .rk-row { grid-template-columns: 28px 40px minmax(0, 1fr) auto; gap: 10px; } }
 
 .pf-limit { display: block; margin: 0; box-shadow: none; font-weight: 600; line-height: 1.5; }
