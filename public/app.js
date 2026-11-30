@@ -1098,6 +1098,13 @@ const CLOUD = (() => {
     on, rand,
     ping: (p) => rpc("ping", { p_uid: p.uid, p_secret: p.secret, p_name: p.name, p_color: p.color || null, p_photo: p.photo || null, p_day: isoOf(new Date()) }),
     remove: (p) => rpc("remove_score", { p_uid: p.uid, p_secret: p.secret }),
+    sid: (p) => String(p.id).replace(/^#/, ""),
+    async reg(p, pin, data) { return (await rpc("acc_register", { p_id: this.sid(p), p_pin: pin, p_secret: p.secret, p_uid: p.uid, p_name: p.name, p_color: p.color || null, p_photo: p.photo || null, p_created: p.created || Date.now(), p_data: data })).json(); },
+    async load(id, pin) { return (await rpc("acc_load", { p_id: id, p_pin: pin })).json(); },
+    async meta(p) { return (await rpc("acc_meta", { p_id: this.sid(p), p_secret: p.secret })).json(); },
+    async pull(p) { return (await rpc("acc_pull", { p_id: this.sid(p), p_secret: p.secret })).json(); },
+    async save(p, data) { return (await rpc("acc_save", { p_id: this.sid(p), p_secret: p.secret, p_name: p.name, p_color: p.color || null, p_photo: p.photo || null, p_data: data })).json(); },
+    delAcc(p) { return rpc("acc_delete", { p_id: this.sid(p), p_secret: p.secret }); },
     async ranking() {
       const r = await fetch(base + "ranking?select=uid,name,color,photo,flames,best&order=flames.desc,best.desc&limit=50", { headers: hdr });
       if (!r.ok) throw new Error("http " + r.status);
@@ -1153,11 +1160,12 @@ const CLOUD = (() => {
   }
 
   /* sélecteur pseudo + photo */
-  function picker(root, init, submitLabel, onSubmit) {
+  function picker(root, init, submitLabel, onSubmit, withPin) {
     const st = { color: (init && init.color) || COLORS[0], photo: (init && init.photo) || null };
     root.innerHTML = '<div class="pf-form"><label class="field">Pseudo<input class="pf-name" type="text" maxlength="20" autocomplete="off" placeholder="Ex : Léa"></label>' +
       '<div class="pf-pick"><span class="pf-prev"></span><div><p class="rq-lab">Photo de profil</p><div class="pf-row" style="margin-top:6px"><label class="ghost-btn file-btn">Choisir une photo<input class="pf-photo" type="file" accept="image/*"></label><button class="ghost-btn pf-nophoto" type="button" hidden>Retirer la photo</button></div></div></div>' +
       '<div><p class="rq-lab">Couleur du cercle</p><div class="pf-colors" role="group" aria-label="Couleur du cercle" style="margin-top:6px"></div></div>' +
+      (withPin ? '<label class="field">Code PIN (4 chiffres)<input class="pf-pin" type="password" inputmode="numeric" autocomplete="new-password" maxlength="4" pattern="[0-9]*" placeholder="4 chiffres"></label><p class="muted-p" style="margin:-8px 0 0">Il sert à ouvrir ton profil sur un autre appareil. Si tu l\'oublies, il ne peut pas être récupéré.</p>' : '') +
       '<div><button class="primary pf-ok" type="button"></button></div></div>';
     const name = root.querySelector(".pf-name"), prev = root.querySelector(".pf-prev"), cols = root.querySelector(".pf-colors"), no = root.querySelector(".pf-nophoto");
     name.value = (init && init.name) || "";
@@ -1185,17 +1193,37 @@ const CLOUD = (() => {
     root.querySelector(".pf-ok").addEventListener("click", () => {
       const n = name.value.trim();
       if (!n) { say("Écris un pseudo pour créer le profil.", true); name.focus(); return; }
-      onSubmit({ name: n, color: st.color, photo: st.photo });
+      const v = { name: n, color: st.color, photo: st.photo };
+      if (withPin) { const pin = root.querySelector(".pf-pin").value.trim(); if (!/^\d{4}$/.test(pin)) { say("Choisis un PIN de 4 chiffres.", true); return; } v.pin = pin; }
+      onSubmit(v);
     });
     paint();
   }
 
-  function create(v) {
+  const hashStr = (s) => { let h = 5381; for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0; return s.length + ":" + h; };
+  function collectData() { flush(); const o = {}; dataKeys().sort().forEach((k) => { o[k] = localStorage.getItem(k); }); const str = JSON.stringify(o); return { str, hash: hashStr(str) }; }
+  function applyData(str) {
+    const o = JSON.parse(str); wipe();
+    Object.keys(o).forEach((k) => { if (k.startsWith("clippo_") && !isSys(k) && typeof o[k] === "string") { try { localStorage.setItem(k, o[k]); } catch { /* ignoré */ } } });
+  }
+  async function create(v) {
     if (R.list.length) { say("Un seul profil par appareil. Supprime l'ancien pour en créer un autre.", true); return; }
-    const p = { id: genId(), uid: CLOUD.rand(8), secret: CLOUD.rand(16), name: v.name, color: v.color, photo: v.photo, created: Date.now() };
-    if (R.current) { snapshot(); wipe(); }
+    const base = { uid: CLOUD.rand(8), secret: CLOUD.rand(16), name: v.name, color: v.color, photo: v.photo, created: Date.now() };
+    let p = null;
+    if (CLOUD.on) {
+      say("Création du profil…");
+      const d = collectData();
+      for (let i = 0; i < 4 && !p; i++) {
+        const cand = Object.assign({ id: genId() }, base);
+        try {
+          const res = await CLOUD.reg(cand, v.pin, d.str);
+          if (res.ok) { p = cand; p.cloud = true; p.rev = res.updated; p.hash = d.hash; } else if (res.error !== "exists") throw new Error(res.error);
+        } catch { say("Impossible de créer le profil en ligne. Vérifie ta connexion et réessaie.", true); return; }
+      }
+      if (!p) { say("Réessaie dans un instant.", true); return; }
+    } else p = Object.assign({ id: genId() }, base);
     R.list.push(p); R.current = p.id;
-    commit("Profil créé. Ton identifiant est " + p.id + ".");
+    commit("Profil créé. Ton identifiant est " + p.id + ". Garde aussi ton PIN.");
   }
   function edit(v) {
     const p = me(); if (!p) return;
@@ -1209,6 +1237,7 @@ const CLOUD = (() => {
   function render() {
     const p = me();
     $("pfMe").hidden = !p;
+    $("pfNoCloud").hidden = !(CLOUD.on && p && !p.cloud);
     $("pfDelete").hidden = !p;
     if (p) {
       $("pfMeAvatar").replaceChildren(avatarEl(p, "lg")); $("pfMeName").textContent = p.name; $("pfMeId").textContent = p.id;
@@ -1228,19 +1257,30 @@ const CLOUD = (() => {
     $("pfCreate").hidden = !canCreate; $("pfLimit").hidden = canCreate;
     $("pfLimit").textContent = p ? "Un seul profil par appareil. Pour en créer un autre, supprime d'abord celui-ci (bouton « Supprimer ce profil » en bas de la page, dans la zone dangereuse)." : "Un seul profil par appareil. Pour en créer un autre, supprime d'abord celui qui existe déjà.";
     $("pfCreateTitle").textContent = "Créer mon profil"; $("pfCreate").open = canCreate;
-    if (canCreate) picker($("pfCreateBody"), null, "Créer mon profil", create);
+    if (canCreate) picker($("pfCreateBody"), null, "Créer mon profil", create, CLOUD.on);
     const chip = $("meChip");
     chip.hidden = !p; chip.replaceChildren();
     if (p) { chip.appendChild(avatarEl(p, "sm")); const n = document.createElement("span"); n.className = "n"; n.textContent = p.name; chip.appendChild(n); const fl = document.createElement("span"); fl.className = "fl"; fl.appendChild(clippoStreak.flame(16)); fl.appendChild(document.createTextNode(String(clippoStreak.mine()))); chip.appendChild(fl); chip.setAttribute("aria-label", "Profil de " + p.name); }
   }
 
-  $("pfConnectBtn").addEventListener("click", () => {
+  $("pfConnectBtn").addEventListener("click", async () => {
     const q = normId($("pfConnectId").value);
     if (q.length < 3) { say("Entre l'identifiant du profil, par exemple #789dG67.", true); return; }
     const t = R.list.find((p) => normId(p.id) === q);
-    if (!t) { say("Aucun profil avec cet identifiant sur cet appareil.", true); return; }
-    if (t.id === R.current) { say("Tu es déjà connecté à ce profil."); return; }
-    switchTo(t.id);
+    if (t) { if (t.id === R.current) { say("Tu es déjà connecté à ce profil."); return; } switchTo(t.id); return; }
+    if (!CLOUD.on) { say("Aucun profil avec cet identifiant sur cet appareil.", true); return; }
+    if (R.list.length) { say("Un seul profil par appareil. Supprime d'abord celui de cet appareil pour en ouvrir un autre.", true); return; }
+    const pin = $("pfConnectPin").value.trim();
+    if (!/^\d{4}$/.test(pin)) { say("Entre ton PIN à 4 chiffres.", true); return; }
+    say("Connexion…");
+    let res; try { res = await CLOUD.load(q, pin); } catch { say("Impossible de joindre le serveur. Vérifie ta connexion.", true); return; }
+    if (res.error === "locked") { say("Trop d'essais. Réessaie dans 15 minutes.", true); return; }
+    if (res.error || !res.data) { say("Identifiant ou PIN incorrect.", true); return; }
+    snapshot();
+    applyData(res.data);
+    const p = { id: "#" + res.disp, uid: res.uid, secret: res.secret, name: res.name, color: res.color, photo: res.photo, created: res.created, cloud: true, rev: res.updated, hash: hashStr(res.data) };
+    R.list.push(p); R.current = p.id;
+    commit("Connecté au profil " + p.id + ".");
   });
   $("pfConnectId").addEventListener("keydown", (e) => { if (e.key === "Enter") $("pfConnectBtn").click(); });
   $("pfSignOut").addEventListener("click", () => switchTo(null));
@@ -1250,7 +1290,7 @@ const CLOUD = (() => {
   });
   function deleteProfile(p) {
     if (!confirm("Supprimer le profil « " + p.name + " » et ses données sur cet appareil ? C'est définitif.")) return;
-    if (CLOUD.on && p.uid) { try { CLOUD.remove(p).catch(() => {}); } catch { /* ignoré */ } }
+    if (CLOUD.on && p.uid) { try { (p.cloud ? CLOUD.delAcc(p) : CLOUD.remove(p)).catch(() => {}); } catch { /* ignoré */ } }
     if (p.id === R.current) { wipe(); localStorage.removeItem(storeKey(p.id)); R.list = R.list.filter((x) => x.id !== p.id); R.current = null; loadStore(null); }
     else { localStorage.removeItem(storeKey(p.id)); R.list = R.list.filter((x) => x.id !== p.id); }
     commit("Profil supprimé.");
@@ -1266,11 +1306,38 @@ const CLOUD = (() => {
     if (!p.uid || !p.secret) { p.uid = p.uid || CLOUD.rand(8); p.secret = p.secret || CLOUD.rand(16); localStorage.setItem(REG, JSON.stringify(R)); }
     CLOUD.ping(p).catch(() => { /* hors ligne : on réessaiera à la prochaine visite */ });
   }
+  let syncReady = false, syncBusy = false, warned = false;
+  async function pushIfChanged() {
+    const p = me(); if (!CLOUD.on || !p || !p.cloud || !syncReady || syncBusy) return;
+    const d = collectData(); if (d.hash === p.hash) return;
+    if (d.str.length > 2900000) { if (!warned) { warned = true; say("Tes données sont trop volumineuses pour être enregistrées en ligne.", true); } return; }
+    syncBusy = true;
+    try { const res = await CLOUD.save(p, d.str); if (res.updated) { p.rev = res.updated; p.hash = d.hash; localStorage.setItem(REG, JSON.stringify(R)); } } catch { /* hors ligne : on réessaiera */ } finally { syncBusy = false; }
+  }
+  async function syncStart() {
+    const p = me(); if (!CLOUD.on || !p || !p.cloud) return;
+    try {
+      const m = await CLOUD.meta(p);
+      if (m.error) return;
+      if (p.rev && m.updated && m.updated !== p.rev && new Date(m.updated) > new Date(p.rev)) {
+        const changed = collectData().hash !== p.hash;
+        if (!changed || confirm("Des données plus récentes de ce profil existent sur un autre appareil.\n\nOK : les récupérer (elles remplacent celles de cet appareil).\nAnnuler : garder celles de cet appareil.")) {
+          const r = await CLOUD.pull(p);
+          if (r.data) { applyData(r.data); p.rev = r.updated; p.hash = hashStr(r.data); commit("Données mises à jour depuis un autre appareil."); return; }
+        }
+      }
+      syncReady = true; await pushIfChanged();
+    } catch { /* hors ligne */ }
+  }
+  setInterval(() => { if (!document.hidden) pushIfChanged(); }, 30000);
+  document.addEventListener("visibilitychange", () => { if (document.hidden) pushIfChanged(); });
+  $("pfConnectPin").hidden = !CLOUD.on;
   $("pfPublicNote").hidden = !CLOUD.on;
   window.__pf = { reg: () => R, avatarEl, storeKey };
   refreshers.profile = render;
   render();
   syncCloud();
+  syncStart();
 })();
 
 /* ---------- Classement ---------- */
