@@ -465,3 +465,9 @@ details.fc-add > summary ~ * { margin-top: 14px; }
 .rk-fl { display: inline-flex; align-items: center; gap: 2px; font-weight: 800; font-size: 1.05rem; }
 .rk-note { margin-top: 18px; font-size: .9rem; }
 @media (max-width: 700px) { .rk-mine { padding: 14px 16px; } .rk-row { grid-template-columns: 28px 40px minmax(0, 1fr) auto; gap: 10px; } }
+
+.pf-limit { display: block; margin: 0; box-shadow: none; font-weight: 600; line-height: 1.5; }
+
+.pf-connect { display: flex; flex-wrap: wrap; gap: 10px; }
+.pf-connect #pfConnectId { flex: 1 1 200px; min-width: 0; }
+.pf-connect #pfConnectPin { flex: 0 0 120px; width: 120px; min-width: 0; }
