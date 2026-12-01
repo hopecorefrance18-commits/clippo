@@ -35,6 +35,7 @@
       <button class="nav-tab" data-tab="tasks" type="button">Devoirs</button>
       <button class="nav-tab" data-tab="exams" type="button">Examens</button>
       <button class="nav-tab" data-tab="pomo" type="button">Pomodoro</button>
+      <button class="nav-tab" data-tab="grades" type="button">Notes et moyennes</button>
       <button class="nav-tab" data-tab="rank" type="button">Classement</button>
       <button class="nav-tab" data-tab="settings" type="button">Réglages</button>
       <button class="nav-tab" data-tab="profile" type="button">Profil</button>
@@ -392,6 +393,39 @@
             <label class="select"><span>Pause longue</span><input id="poCfgLong" type="number" min="1" max="180" inputmode="numeric"></label>
           </div>
         </details>
+      </div>
+    </section>
+
+    <section id="grades" class="panel">
+      <h1>Notes et moyennes</h1>
+      <p class="sub">Ajoute tes notes avec leurs coefficients : Clippo calcule ta moyenne dans chaque matière et ta moyenne générale.</p>
+      <div class="card">
+        <div class="gd-total">
+          <p id="gdGeneral" class="gd-big">–</p>
+          <p id="gdGeneralSub" class="muted-p"></p>
+        </div>
+        <form id="gdForm" class="gd-form" autocomplete="off">
+          <label class="field gd-f-sub">Matière<input id="gdSubject" type="text" list="gdSubNames" maxlength="30" placeholder="Ex : Maths"></label>
+          <datalist id="gdSubNames"></datalist>
+          <label class="field">Note<input id="gdValue" type="text" inputmode="decimal" maxlength="6" placeholder="14,5"></label>
+          <label class="field">Sur<input id="gdMax" type="text" inputmode="decimal" maxlength="5" value="20"></label>
+          <label class="field">Coef.<input id="gdCoef" type="text" inputmode="decimal" maxlength="5" value="1"></label>
+          <label class="field gd-f-label">Intitulé (facultatif)<input id="gdLabel" type="text" maxlength="40" placeholder="Ex : Contrôle chapitre 3"></label>
+          <button class="primary gd-f-btn" type="submit">Ajouter la note</button>
+        </form>
+        <p id="gdMsg" class="muted-p gd-msg" role="status"></p>
+        <details id="gdCalc" class="fc-add" hidden>
+          <summary>Quelle note viser ?</summary>
+          <div class="gd-calc">
+            <label class="select"><span>Matière</span><select id="gdCalcSub"></select></label>
+            <label class="select"><span>Moyenne visée</span><input id="gdCalcTarget" type="text" inputmode="decimal" maxlength="5" placeholder="Ex : 14"></label>
+            <label class="select"><span>Coef. du prochain contrôle</span><input id="gdCalcCoef" type="text" inputmode="decimal" maxlength="5" value="1"></label>
+            <button id="gdCalcBtn" class="ghost-btn" type="button">Calculer</button>
+          </div>
+          <p id="gdCalcOut" class="muted-p" role="status"></p>
+        </details>
+        <div id="gdSubList" class="gd-subs"></div>
+        <p id="gdEmpty" class="muted-p">Aucune note pour l'instant. Ajoute ta première note ci-dessus.</p>
       </div>
     </section>
 
