@@ -45,7 +45,7 @@ function dateLabel(iso) {
 }
 
 /* ---------- Navigation ---------- */
-const PANELS = ["home", "revsheet", "revquiz", "flash", "tasks", "exams", "pomo", "rank", "settings", "profile"];
+const PANELS = ["home", "revsheet", "revquiz", "flash", "tasks", "exams", "pomo", "grades", "rank", "settings", "profile"];
 const refreshers = {}; // id -> fonction appelée à l'ouverture de l'onglet
 function openTab(id, push) {
   if (!PANELS.includes(id)) id = "home";
@@ -1084,6 +1084,113 @@ function renderExams() {
   document.addEventListener("visibilitychange", () => { if (timer) tick(); });
   refreshers.pomo = paint;
   paint();
+})();
+
+/* ---------- Notes et moyennes ---------- */
+(() => {
+  if (!$("grades")) return;
+  const KEY = "clippo_grades", MAX_G = 300, MAX_S = 40;
+  const num = (v) => { const x = parseFloat(String(v).trim().replace(",", ".")); return Number.isFinite(x) ? x : NaN; };
+  const fmt = (x) => (Math.round(x * 100) / 100).toLocaleString("fr-FR", { maximumFractionDigits: 2 });
+  const pos = (v, fb) => (typeof v === "number" && v > 0 && v <= 1000 ? v : fb);
+  function read() {
+    const d = store.get(KEY, null) || {};
+    const subjects = (Array.isArray(d.subjects) ? d.subjects : []).filter((s) => s && typeof s.id === "string" && typeof s.name === "string")
+      .slice(0, MAX_S).map((s) => ({ id: s.id, name: s.name.slice(0, 30), coef: pos(s.coef, 1) }));
+    const ids = new Set(subjects.map((s) => s.id));
+    const grades = (Array.isArray(d.grades) ? d.grades : []).filter((g) => g && ids.has(g.sid) && typeof g.v === "number" && g.v >= 0 && g.v <= 1000)
+      .slice(0, MAX_G).map((g) => ({ id: String(g.id || uidOf()), sid: g.sid, v: g.v, max: pos(g.max, 20), coef: pos(g.coef, 1), label: String(g.label || "").slice(0, 40) }));
+    return { subjects, grades };
+  }
+  let D = read();
+  const save = () => store.set(KEY, D);
+  const msg = $("gdMsg");
+  const say = (t, err) => { msg.textContent = t; msg.classList.toggle("error", !!err); };
+  const of = (sid) => D.grades.filter((g) => g.sid === sid);
+  const sums = (sid) => { let S = 0, W = 0; of(sid).forEach((g) => { S += (g.v / g.max) * 20 * g.coef; W += g.coef; }); return { S, W }; };
+  const subAvg = (sid) => { const { S, W } = sums(sid); return W ? S / W : null; };
+  function general() {
+    let S = 0, W = 0;
+    D.subjects.forEach((s) => { const a = subAvg(s.id); if (a != null) { S += a * s.coef; W += s.coef; } });
+    return W ? S / W : null;
+  }
+  const tone = (el, v) => el.classList.toggle("low", v != null && v < 10);
+
+  function render() {
+    D = read();
+    const gen = general(), big = $("gdGeneral");
+    big.textContent = gen == null ? "–" : fmt(gen) + " / 20"; tone(big, gen);
+    const n = D.grades.length, m = D.subjects.length;
+    $("gdGeneralSub").textContent = gen == null ? "Ta moyenne générale apparaît dès la première note." : "Moyenne générale · " + n + " note" + (n > 1 ? "s" : "") + " dans " + m + " matière" + (m > 1 ? "s" : "");
+    const dl = $("gdSubNames"); dl.replaceChildren();
+    D.subjects.forEach((s) => { const o = document.createElement("option"); o.value = s.name; dl.appendChild(o); });
+    const cs = $("gdCalcSub"), keep = cs.value; cs.replaceChildren();
+    D.subjects.forEach((s) => { const o = document.createElement("option"); o.value = s.id; o.textContent = s.name; cs.appendChild(o); });
+    if (D.subjects.some((s) => s.id === keep)) cs.value = keep;
+    $("gdCalc").hidden = !m; $("gdEmpty").hidden = m > 0;
+    const box = $("gdSubList"); box.replaceChildren();
+    D.subjects.slice().sort((x, y) => x.name.localeCompare(y.name, "fr")).forEach((s) => {
+      const card = document.createElement("div"); card.className = "gd-sub";
+      const head = document.createElement("div"); head.className = "gd-sub-head";
+      const nm = document.createElement("h2"); nm.textContent = s.name;
+      const av = document.createElement("span"); av.className = "gd-avg"; const a = subAvg(s.id); av.textContent = a == null ? "–" : fmt(a) + " / 20"; tone(av, a);
+      const cw = document.createElement("label"); cw.className = "gd-coefw"; cw.append("Coef. matière ");
+      const ci = document.createElement("input"); ci.type = "text"; ci.inputMode = "decimal"; ci.maxLength = 5; ci.value = String(s.coef).replace(".", ","); ci.setAttribute("aria-label", "Coefficient de la matière " + s.name);
+      ci.addEventListener("change", () => { const v = num(ci.value); if (!(v > 0 && v <= 100)) { ci.value = String(s.coef).replace(".", ","); say("Le coefficient doit être un nombre entre 0 et 100.", true); return; } s.coef = v; save(); say(""); render(); });
+      cw.appendChild(ci);
+      const del = document.createElement("button"); del.type = "button"; del.className = "icon-x"; del.textContent = "×"; del.setAttribute("aria-label", "Supprimer la matière " + s.name);
+      del.addEventListener("click", () => { if (!confirm("Supprimer la matière « " + s.name + " » et toutes ses notes ?")) return; D.subjects = D.subjects.filter((x) => x.id !== s.id); D.grades = D.grades.filter((g) => g.sid !== s.id); save(); say("Matière supprimée."); render(); });
+      head.append(nm, cw, av, del); card.appendChild(head);
+      of(s.id).slice().reverse().forEach((g) => {
+        const row = document.createElement("div"); row.className = "gd-row";
+        const t = document.createElement("span"); t.className = "gd-t"; t.textContent = g.label || "Note";
+        const v = document.createElement("strong"); v.textContent = fmt(g.v) + " / " + fmt(g.max);
+        if (g.max !== 20) { const e = document.createElement("small"); e.textContent = " (" + fmt((g.v / g.max) * 20) + " / 20)"; v.appendChild(e); }
+        const c = document.createElement("span"); c.className = "gd-c"; c.textContent = "coef. " + fmt(g.coef);
+        const x = document.createElement("button"); x.type = "button"; x.className = "icon-x"; x.textContent = "×"; x.setAttribute("aria-label", "Supprimer cette note");
+        x.addEventListener("click", () => {
+          D.grades = D.grades.filter((q) => q.id !== g.id);
+          if (!of(s.id).length) D.subjects = D.subjects.filter((q) => q.id !== s.id);
+          save(); render();
+        });
+        row.append(t, v, c, x); card.appendChild(row);
+      });
+      box.appendChild(card);
+    });
+  }
+
+  $("gdForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const name = $("gdSubject").value.trim().slice(0, 30);
+    const v = num($("gdValue").value), max = $("gdMax").value.trim() ? num($("gdMax").value) : 20, coef = $("gdCoef").value.trim() ? num($("gdCoef").value) : 1;
+    if (!name) { say("Écris la matière.", true); $("gdSubject").focus(); return; }
+    if (!(max > 0 && max <= 1000)) { say("Le « sur » doit être un nombre positif, par exemple 20.", true); $("gdMax").focus(); return; }
+    if (!(v >= 0 && v <= max)) { say("La note doit être comprise entre 0 et " + fmt(max) + ".", true); $("gdValue").focus(); return; }
+    if (!(coef > 0 && coef <= 100)) { say("Le coefficient doit être un nombre entre 0 et 100.", true); $("gdCoef").focus(); return; }
+    if (D.grades.length >= MAX_G) { say("Limite de " + MAX_G + " notes atteinte.", true); return; }
+    let s = D.subjects.find((x) => fcNorm(x.name) === fcNorm(name));
+    if (!s) {
+      if (D.subjects.length >= MAX_S) { say("Limite de " + MAX_S + " matières atteinte.", true); return; }
+      s = { id: uidOf(), name, coef: 1 }; D.subjects.push(s);
+    }
+    D.grades.push({ id: uidOf(), sid: s.id, v, max, coef, label: $("gdLabel").value.trim().slice(0, 40) });
+    save(); $("gdValue").value = ""; $("gdLabel").value = ""; say("Note ajoutée dans " + s.name + ".");
+    render(); $("gdValue").focus();
+  });
+
+  $("gdCalcBtn").addEventListener("click", () => {
+    const out = $("gdCalcOut"), sid = $("gdCalcSub").value, T = num($("gdCalcTarget").value), c = $("gdCalcCoef").value.trim() ? num($("gdCalcCoef").value) : 1;
+    if (!sid) { out.textContent = "Ajoute d'abord une note dans une matière."; return; }
+    if (!(T >= 0 && T <= 20)) { out.textContent = "Écris une moyenne visée entre 0 et 20."; return; }
+    if (!(c > 0 && c <= 100)) { out.textContent = "Le coefficient doit être un nombre entre 0 et 100."; return; }
+    const { S, W } = sums(sid), x = (T * (W + c) - S) / c, best = (S + 20 * c) / (W + c);
+    out.textContent = x <= 0 ? "Objectif déjà atteint : même avec 0 / 20 au prochain contrôle, tu garderais " + fmt(S / (W + c)) + " / 20 de moyenne."
+      : x > 20 ? "Même avec 20 / 20 au prochain contrôle, tu n'atteindras pas " + fmt(T) + " (maximum possible : " + fmt(best) + " / 20)."
+      : "Il te faut au moins " + fmt(x) + " / 20 au prochain contrôle (coef. " + fmt(c) + ") pour atteindre " + fmt(T) + " de moyenne.";
+  });
+
+  refreshers.grades = render;
+  render();
 })();
 
 /* ---------- Flammes (série de jours) ---------- */
