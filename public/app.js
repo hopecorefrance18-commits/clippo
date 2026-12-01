@@ -45,7 +45,7 @@ function dateLabel(iso) {
 }
 
 /* ---------- Navigation ---------- */
-const PANELS = ["home", "revsheet", "revquiz", "flash", "tasks", "exams", "pomo", "grades", "rank", "settings", "profile"];
+const PANELS = ["home", "revsheet", "revquiz", "duel", "flash", "tasks", "exams", "pomo", "grades", "rank", "settings", "profile"];
 const refreshers = {}; // id -> fonction appelée à l'ouverture de l'onglet
 function openTab(id, push) {
   if (!PANELS.includes(id)) id = "home";
@@ -916,6 +916,7 @@ function fcAnswer(good) {
     if (on && !wasActive && play.hidden) { show(end.hidden ? "setup" : "end"); if (end.hidden) refresh(); }
     wasActive = on;
   }).observe(panel, { attributes: true, attributeFilter: ["class"] });
+  window.__quizKit = { extract, build, sheets: () => { flush(); return readSheets(); } };
   refresh();
 })();
 
@@ -1609,6 +1610,252 @@ function renderHome() {
   $("homePomo").textContent = ((po.days && po.days[isoOf(new Date())]) || 0) + " min aujourd'hui";
 }
 refreshers.home = renderHome;
+
+/* ---------- Duel de quiz (par lien, sans serveur) ---------- */
+(() => {
+  const panel = $("duel");
+  if (!panel) return;
+  const PRE1 = "CLPD1-", PRE0 = "CLPD0-", MAX_IN = 400000, MAX_OUT = 600000, NAME_KEY = "clippo_duelname";
+  const setup = $("duSetup"), intro = $("duIntro"), play = $("duPlay"), end = $("duEnd");
+  const msg = $("duMsg"), say = (t, err) => { msg.textContent = t; msg.classList.toggle("error", !!err); };
+  const optsBox = $("duOpts"), fb = $("duFb"), nextBtn = $("duNext");
+  let count = 10, duel = null, qi = 0, right = 0, ms = 0, t0 = 0, answered = false, results = [];
+  const shuffle = (arr) => { arr = arr.slice(); for (let i = arr.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [arr[i], arr[j]] = [arr[j], arr[i]]; } return arr; };
+  const str = (v, n) => (typeof v === "string" ? v.slice(0, n) : "");
+  const fmtMs = (t) => { const s = Math.max(0, Math.round(t / 1000)); return s < 60 ? s + " s" : Math.floor(s / 60) + " min " + String(s % 60).padStart(2, "0") + " s"; };
+  const show = (w) => { setup.hidden = w !== "setup"; intro.hidden = w !== "intro"; play.hidden = w !== "play"; end.hidden = w !== "end"; };
+  const myName = () => {
+    try { const pf = window.__pf, R = pf && pf.reg(); const p = R && R.list.find((x) => x.id === R.current); if (p && p.name) return p.name.slice(0, 20); } catch { /* ignoré */ }
+    return "";
+  };
+  const savedName = () => store.get(NAME_KEY, "") || myName();
+  const cleanName = (v) => str(String(v || "").replace(/\s+/g, " ").trim(), 20);
+
+  // ----- codage du lien : JSON -> (deflate) -> base64 url -----
+  const toB64 = (bytes) => { let s = ""; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)); return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); };
+  const fromB64 = (t) => { const s = t.replace(/-/g, "+").replace(/_/g, "/"), bin = atob(s + "=".repeat((4 - (s.length % 4)) % 4)), o = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) o[i] = bin.charCodeAt(i); return o; };
+  const canZip = typeof CompressionStream === "function" && typeof DecompressionStream === "function";
+  async function encode(obj) {
+    const raw = new TextEncoder().encode(JSON.stringify(obj));
+    if (!canZip) return PRE0 + toB64(raw);
+    const z = new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new CompressionStream("deflate-raw"))).arrayBuffer());
+    return PRE1 + toB64(z);
+  }
+  async function decode(code) {
+    const m = String(code).match(/CLPD([01])-[A-Za-z0-9_-]+/);
+    if (!m || m[0].length > MAX_IN) throw new Error("format");
+    const body = m[0].slice(6);
+    let raw = fromB64(body);
+    if (m[1] === "1") {
+      if (!canZip) throw new Error("zip");
+      const rd = new Blob([raw]).stream().pipeThrough(new DecompressionStream("deflate-raw")).getReader(), parts = []; let tot = 0;
+      for (;;) { const { done, value } = await rd.read(); if (done) break; tot += value.length; if (tot > MAX_OUT) { rd.cancel(); throw new Error("big"); } parts.push(value); }
+      raw = new Uint8Array(tot); let o = 0; parts.forEach((p) => { raw.set(p, o); o += p.length; });
+    }
+    return JSON.parse(new TextDecoder().decode(raw));
+  }
+  const side = (x) => ({ n: cleanName(x && x.n) || "Joueur", s: Math.max(0, Math.min(99, parseInt(x && x.s, 10) || 0)), m: Math.max(0, Math.min(36e5, parseInt(x && x.m, 10) || 0)) });
+  function validate(d) {
+    if (!d || typeof d !== "object") throw new Error("format");
+    if (d.k === "r") { const N = Math.max(1, Math.min(30, parseInt(d.N, 10) || 0)); return { k: "r", id: str(d.id, 24), N, a: side(d.a), b: side(d.b) }; }
+    if (d.k !== "c" || !Array.isArray(d.q)) throw new Error("format");
+    const q = d.q.slice(0, 30).map((x) => {
+      const o = Array.isArray(x && x.o) ? x.o.slice(0, 6).map((v) => str(v, 220)) : [], a = parseInt(x && x.a, 10);
+      if (o.length < 2 || !(a >= 0 && a < o.length) || !str(x.p, 400)) return null;
+      return { p: str(x.p, 400), s: str(x.s, 60), o, a };
+    }).filter(Boolean);
+    if (q.length < 1) throw new Error("format");
+    return { k: "c", id: str(d.id, 24), h: side({ n: d.h, s: d.hs, m: d.hm }), q };
+  }
+
+  // ----- création -----
+  function sheets() { try { return window.__quizKit.sheets(); } catch { return { list: [], cur: null }; } }
+  function refresh() {
+    const d = sheets(), sel = $("duSel"), keep = sel.value;
+    sel.replaceChildren();
+    d.list.forEach((x, i) => { const o = document.createElement("option"); o.value = x.id; o.textContent = (x.title || "").trim() || "Fiche " + (i + 1); sel.appendChild(o); });
+    if (d.list.some((x) => x.id === keep)) sel.value = keep; else if (d.cur && d.list.some((x) => x.id === d.cur)) sel.value = d.cur;
+    if (!$("duName").value) $("duName").value = savedName();
+    updateInfo();
+  }
+  function pool() {
+    const d = sheets(), f = d.list.find((x) => x.id === $("duSel").value) || d.list[0];
+    if (!f) return [];
+    return window.__quizKit.build(window.__quizKit.extract(f.html), 0, "mcq").filter((q) => q.kind === "mcq" && Array.isArray(q.options) && q.options.length >= 2 && q.options.indexOf(q.expected) >= 0);
+  }
+  function updateInfo() {
+    const info = $("duInfo"), d = sheets();
+    if (!d.list.length) { info.className = "rq-info warn"; info.textContent = "Tu n'as pas encore de fiche. Crée-en une dans l'onglet « Fiches »."; $("duStart").disabled = true; return; }
+    const n = pool().length;
+    $("duStart").disabled = n < 3;
+    info.className = "rq-info" + (n < 3 ? " warn" : "");
+    info.textContent = n < 3 ? "Cette fiche ne permet pas assez de QCM (il en faut au moins 3). Ajoute des définitions « Mot : explication »." : n + " QCM possibles sur cette fiche.";
+  }
+  function startHost() {
+    const name = cleanName($("duName").value);
+    if (!name) { say("Choisis un pseudo pour que ton ami sache qui l'a défié.", true); $("duName").focus(); return; }
+    const qs = shuffle(pool()).slice(0, count);
+    if (qs.length < 3) { say("Pas assez de questions sur cette fiche.", true); return; }
+    store.set(NAME_KEY, name); say("");
+    duel = { role: "host", id: uidOf(), me: name, qs: qs.map((q) => ({ p: q.prompt, s: q.sub || "", o: q.options.slice(), a: q.options.indexOf(q.expected) })) };
+    begin();
+  }
+
+  // ----- partie -----
+  function begin() { qi = 0; right = 0; ms = 0; results = []; show("play"); renderQ(); }
+  function renderQ() {
+    const q = duel.qs[qi]; answered = false;
+    $("duCnt").textContent = "Question " + (qi + 1) + " / " + duel.qs.length;
+    $("duScore").textContent = right + " juste" + (right > 1 ? "s" : "");
+    $("duBar").style.width = (qi / duel.qs.length) * 100 + "%";
+    $("duKind").textContent = "Duel · " + (q.s || "QCM");
+    $("duQ").textContent = q.p;
+    fb.hidden = true; fb.className = "rq-fb"; fb.textContent = ""; nextBtn.hidden = true;
+    optsBox.replaceChildren();
+    q.o.forEach((o, i) => {
+      const b = document.createElement("button"); b.type = "button"; b.className = "rq-opt";
+      const k = document.createElement("kbd"); k.textContent = String(i + 1); const sp = document.createElement("span"); sp.textContent = o;
+      b.append(k, sp); b.addEventListener("click", () => pick(i)); optsBox.appendChild(b);
+    });
+    t0 = Date.now();
+  }
+  function pick(i) {
+    if (answered) return;
+    ms += Date.now() - t0; answered = true;
+    const q = duel.qs[qi], ok = i === q.a;
+    if (ok) right += 1;
+    results.push({ q, given: q.o[i], ok });
+    optsBox.querySelectorAll(".rq-opt").forEach((b, k) => { b.disabled = true; b.classList.toggle("right", k === q.a); b.classList.toggle("wrong", k === i && k !== q.a); });
+    fb.hidden = false; fb.className = "rq-fb " + (ok ? "ok" : "ko"); fb.textContent = "";
+    const s = document.createElement("strong"); s.textContent = ok ? "Bonne réponse !" : "Raté"; fb.appendChild(s);
+    if (!ok) { const p = document.createElement("span"); p.textContent = "Réponse attendue : " + q.o[q.a]; fb.appendChild(p); }
+    $("duScore").textContent = right + " juste" + (right > 1 ? "s" : "");
+    $("duBar").style.width = ((qi + 1) / duel.qs.length) * 100 + "%";
+    nextBtn.hidden = false; nextBtn.textContent = qi + 1 >= duel.qs.length ? "Voir le résultat" : "Suivante";
+    setTimeout(() => { try { nextBtn.focus({ preventScroll: true }); } catch { /* ignoré */ } }, 30);
+  }
+  function next() { if (!answered) return; if (qi + 1 >= duel.qs.length) return finish(); qi += 1; renderQ(); }
+
+  // ----- fin et comparaison -----
+  const verdict = (a, b) => (a.s !== b.s ? (a.s > b.s ? 1 : -1) : Math.abs(a.m - b.m) < 1000 ? 0 : a.m < b.m ? 1 : -1); // 1 : a gagne
+  function vsCard(p, me, win) {
+    const c = document.createElement("div"); c.className = "du-side" + (win ? " win" : "");
+    const n = document.createElement("h3"); n.textContent = p.n + (me ? " (toi)" : "");
+    const s = document.createElement("strong"); s.className = "du-pts"; s.textContent = p.s + " / " + duel.N;
+    const t = document.createElement("span"); t.textContent = fmtMs(p.m);
+    c.append(n, s, t); return c;
+  }
+  function renderVs(a, b, meIsA) {
+    const v = verdict(a, b), me = meIsA ? 1 : -1, box = $("duVs");
+    box.replaceChildren(vsCard(a, meIsA, v === 1), vsCard(b, !meIsA, v === -1));
+    box.hidden = false;
+    $("duEndTitle").textContent = v === 0 ? "Égalité parfaite" : v === me ? "Tu as gagné !" : "Tu as perdu cette fois";
+    const tie = a.s === b.s && v !== 0;
+    $("duEndSub").textContent = v === 0 ? "Même score, même rapidité : impossible de vous départager." : (tie ? "Même score : départagés au temps. " : "") + (v === me ? "Bravo, " : "Bien joué à ") + (v === me ? "tu bats " + (meIsA ? b.n : a.n) + "." : (meIsA ? b.n : a.n) + ".");
+  }
+  async function showShare(obj, label) {
+    try {
+      const link = location.origin + location.pathname + "#duel=" + await encode(obj);
+      $("duLink").value = link; $("duShareLab").textContent = label; $("duShare").hidden = false;
+      $("duSend").hidden = typeof navigator.share !== "function";
+      return link;
+    } catch { $("duEndMsg").textContent = "Impossible de créer le lien."; return ""; }
+  }
+  async function finish() {
+    bumpCount("quiz", 1);
+    show("end"); $("duVs").hidden = true; $("duShare").hidden = true; $("duEndMsg").textContent = "";
+    const N = duel.qs.length, mine = { n: duel.me, s: right, m: ms };
+    duel.N = N;
+    const miss = results.filter((r) => !r.ok), box = $("duMiss"); box.replaceChildren();
+    if (miss.length) {
+      const h3 = document.createElement("h3"); h3.textContent = "À revoir (" + miss.length + ")"; box.appendChild(h3);
+      miss.forEach((r) => {
+        const d = document.createElement("div"); d.className = "rq-m";
+        const q = document.createElement("b"); q.textContent = r.q.p.length > 160 ? r.q.p.slice(0, 159) + "…" : r.q.p;
+        const an = document.createElement("span"); an.textContent = "Réponse : " + r.q.o[r.q.a];
+        d.append(q, an); box.appendChild(d);
+      });
+    }
+    if (duel.role === "host") {
+      $("duEndTitle").textContent = right + " / " + N + " en " + fmtMs(ms);
+      $("duEndSub").textContent = "Envoie ce lien à ton adversaire : il jouera les mêmes questions, et vous comparerez vos scores.";
+      duel.link = await showShare({ k: "c", v: 1, id: duel.id, h: duel.me, hs: right, hm: ms, q: duel.qs.map((x) => ({ p: x.p, s: x.s, o: x.o, a: x.a })) }, "Lien du duel à envoyer");
+    } else {
+      renderVs(duel.host, mine, false);
+      duel.res = { a: duel.host, b: mine };
+      const back = await showShare({ k: "r", v: 1, id: duel.id, N, a: duel.host, b: mine }, "Lien pour que " + duel.host.n + " voie le résultat");
+      duel.link = back;
+    }
+  }
+
+  // ----- réception d'un lien -----
+  async function openCode(code, fromLink) {
+    try {
+      const d = validate(await decode(code));
+      if (d.k === "r") {
+        duel = { role: "view", id: d.id, N: d.N, host: d.a };
+        show("end"); $("duMiss").replaceChildren(); $("duShare").hidden = true; $("duEndMsg").textContent = "";
+        renderVs(d.a, d.b, true); // l'auteur du duel est a
+        $("duEndSub").textContent += "  (" + d.b.n + " a joué contre toi.)";
+        return;
+      }
+      duel = { role: "guest", id: d.id, host: d.h, qs: d.q, me: "" };
+      $("duIntroTitle").textContent = d.h.n + " te défie !";
+      $("duIntroSub").textContent = d.q.length + " question" + (d.q.length > 1 ? "s" : "") + " en QCM. Réponds vite et juste : en cas d'égalité, le plus rapide gagne. Le score de " + d.h.n + " s'affichera à la fin de ta partie.";
+      $("duName2").value = savedName();
+      show("intro");
+    } catch {
+      show("setup"); setTab("join");
+      say(fromLink ? "Ce lien de duel est invalide ou incomplet. Demande-le à nouveau à ton ami." : "Ce lien ou ce code n'est pas valide.", true);
+    }
+  }
+  function goGuest() {
+    const name = cleanName($("duName2").value);
+    if (!name) { $("duName2").focus(); return; }
+    store.set(NAME_KEY, name); duel.me = name; begin();
+  }
+
+  // ----- événements -----
+  function setTab(v) {
+    $("duTabs").querySelectorAll(".chip").forEach((c) => c.classList.toggle("active", c.dataset.v === v));
+    $("duNew").hidden = v !== "new"; $("duJoin").hidden = v !== "join"; say("");
+  }
+  $("duTabs").querySelectorAll(".chip").forEach((c) => c.addEventListener("click", () => setTab(c.dataset.v)));
+  $("duCount").querySelectorAll(".chip").forEach((c) => c.addEventListener("click", () => { $("duCount").querySelectorAll(".chip").forEach((x) => x.classList.toggle("active", x === c)); count = parseInt(c.dataset.v, 10) || 10; }));
+  $("duSel").addEventListener("change", updateInfo);
+  $("duStart").addEventListener("click", startHost);
+  $("duLoad").addEventListener("click", () => { const v = $("duCode").value.trim(); if (!v) { say("Colle d'abord le lien reçu.", true); return; } say(""); openCode(v, false); });
+  $("duGo").addEventListener("click", goGuest);
+  $("duName2").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); goGuest(); } });
+  $("duDecline").addEventListener("click", () => { duel = null; show("setup"); refresh(); });
+  nextBtn.addEventListener("click", next);
+  $("duQuit").addEventListener("click", () => { if (confirm("Abandonner ce duel ?")) { duel = null; show("setup"); refresh(); } });
+  $("duBackBtn").addEventListener("click", () => { duel = null; show("setup"); setTab("new"); refresh(); });
+  $("duCopy").addEventListener("click", async () => {
+    const v = $("duLink").value, out = $("duEndMsg");
+    try { await navigator.clipboard.writeText(v); out.textContent = "Lien copié !"; }
+    catch { const i = $("duLink"); i.focus(); i.select(); try { out.textContent = document.execCommand("copy") ? "Lien copié !" : "Sélectionne le lien et copie-le."; } catch { out.textContent = "Sélectionne le lien et copie-le."; } }
+  });
+  $("duSend").addEventListener("click", () => {
+    const v = $("duLink").value; if (!v || !navigator.share) return;
+    navigator.share({ title: "Duel Clippo", text: "Relève mon défi sur Clippo !", url: v }).catch(() => { /* annulé */ });
+  });
+  document.addEventListener("keydown", (e) => {
+    if (!panel.classList.contains("active") || play.hidden || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (/^[1-6]$/.test(e.key) && !answered && duel && duel.qs[qi] && +e.key <= duel.qs[qi].o.length) pick(+e.key - 1);
+    else if (e.key === "Enter" && answered) { e.preventDefault(); next(); }
+  });
+
+  refreshers.duel = () => { if (!setup.hidden) refresh(); };
+
+  // lien reçu : #duel=CLPD1-… (on passe tout de suite sur l'onglet Duel)
+  const startHash = typeof START_HASH === "string" ? START_HASH : location.hash;
+  if (startHash.startsWith("#duel=")) {
+    try { history.replaceState(null, "", "#/duel"); } catch { /* ignoré */ }
+    openCode(startHash.slice(1), true);
+  }
+  refresh();
+})();
 
 /* ---------- Démarrage ---------- */
 renderHome();
