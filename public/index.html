@@ -31,7 +31,7 @@
       <button class="nav-tab active" data-tab="home" type="button">Accueil</button>
       <button class="nav-tab" data-tab="revsheet" type="button">Fiches</button>
       <button class="nav-tab" data-tab="revquiz" type="button">Quiz</button>
-      <button class="nav-tab" data-tab="duel" type="button">Duel de quiz</button>
+      <button class="nav-tab" data-tab="methodes" type="button">Méthodes</button>
       <button class="nav-tab" data-tab="flash" type="button">Flashcards</button>
       <button class="nav-tab" data-tab="tasks" type="button">Devoirs</button>
       <button class="nav-tab" data-tab="exams" type="button">Examens</button>
@@ -295,87 +295,106 @@
       </div>
     </section>
 
-    <section id="duel" class="panel">
-      <h1>Duel de quiz</h1>
-      <p class="sub">Défie un ami sur les mêmes questions. Tu joues, tu lui envoies le lien, il joue à son tour et vous comparez vos scores. Pas de compte : tout passe par le lien.</p>
+    <section id="methodes" class="panel">
+      <h1>Méthodes pour mieux mémoriser</h1>
+      <p class="sub">Comprends comment ta mémoire fonctionne, puis choisis les méthodes qui te conviennent selon la façon dont tu retiens le mieux.</p>
+
       <div class="card">
-        <div id="duSetup">
-          <div id="duTabs" class="chips">
-            <button class="chip active" data-v="new" type="button">Lancer un duel</button>
-            <button class="chip" data-v="join" type="button">Relever un défi</button>
-          </div>
+        <h2>Comment fonctionne ta mémoire</h2>
+        <div class="mt-grid">
+          <article class="mt-box">
+            <h3>La mémoire de travail</h3>
+            <p>Le bloc-notes du cerveau : elle garde environ 4 informations à la fois, pendant quelques secondes ou minutes. Elle se vide vite et se sature si tu fais plusieurs choses en même temps.</p>
+            <p class="mt-tip"><strong>À faire :</strong> découper le cours en petits blocs, travailler un seul sujet à la fois, mettre le téléphone hors de portée.</p>
+          </article>
+          <article class="mt-box">
+            <h3>La mémoire à long terme</h3>
+            <p>Le stock durable. Elle garde les <strong>notions</strong> (la capitale de l'Italie, une formule), les <strong>souvenirs vécus</strong> (la sortie de classe) et les <strong>gestes</strong> (faire du vélo, poser une division).</p>
+            <p class="mt-tip"><strong>À faire :</strong> relier chaque nouveauté à ce que tu sais déjà, te tester, espacer tes révisions.</p>
+          </article>
+          <article class="mt-box">
+            <h3>Le sommeil</h3>
+            <p>Pendant la nuit, le cerveau trie et renforce ce que tu as appris dans la journée. Une courte révision le soir puis une bonne nuit valent mieux qu'une nuit blanche.</p>
+            <p class="mt-tip"><strong>À faire :</strong> réviser un peu chaque jour plutôt que tout la veille, et dormir assez avant un contrôle.</p>
+          </article>
+        </div>
+      </div>
 
-          <div id="duNew" class="du-pane">
-            <div class="rq-grid">
-              <label class="select"><span>Ma fiche</span><select id="duSel"></select></label>
-              <label class="select"><span>Ton pseudo</span><input id="duName" type="text" maxlength="20" placeholder="Ex : Léa" autocomplete="off"></label>
-              <div class="rq-field"><span class="rq-lab">Nombre de questions</span>
-                <div class="chips" id="duCount">
-                  <button class="chip" data-v="5" type="button">5</button>
-                  <button class="chip active" data-v="10" type="button">10</button>
-                  <button class="chip" data-v="15" type="button">15</button>
-                </div>
-              </div>
-            </div>
-            <p id="duInfo" class="rq-info"></p>
-            <div class="row rq-actions">
-              <button id="duStart" class="primary" type="button">Créer le duel</button>
-            </div>
-            <p class="gr-note">Le duel est un QCM tiré de ta fiche. Tu joues en premier, puis tu envoies le lien à ton adversaire : il verra tes questions et ton score à la fin de sa partie. En cas d'égalité, le plus rapide gagne.</p>
-          </div>
-
-          <div id="duJoin" class="du-pane" hidden>
-            <label class="select"><span>Lien ou code du duel reçu</span><input id="duCode" type="text" placeholder="Colle ici le lien de ton ami" autocomplete="off" spellcheck="false"></label>
-            <div class="row rq-actions">
-              <button id="duLoad" class="primary" type="button">Voir le défi</button>
-            </div>
-          </div>
-          <p id="duMsg" class="muted-p du-msg" role="status"></p>
+      <div class="card">
+        <h2>Quelle est ta façon de mémoriser ?</h2>
+        <p class="muted-p">Choisis celle qui te ressemble le plus et découvre les méthodes qui vont avec.</p>
+        <div id="mtTabs" class="chips" role="group" aria-label="Façon de mémoriser">
+          <button class="chip active" data-v="visual" type="button" aria-pressed="true">Visuelle</button>
+          <button class="chip" data-v="audio" type="button" aria-pressed="false">Auditive</button>
+          <button class="chip" data-v="move" type="button" aria-pressed="false">Par l'action</button>
+          <button class="chip" data-v="write" type="button" aria-pressed="false">Par l'écrit</button>
         </div>
 
-        <div id="duIntro" hidden>
-          <div class="rq-final">
-            <h2 id="duIntroTitle"></h2>
-            <p id="duIntroSub" class="sub"></p>
-          </div>
-          <label class="select"><span>Ton pseudo</span><input id="duName2" type="text" maxlength="20" placeholder="Ex : Tom" autocomplete="off"></label>
-          <div class="row rq-actions">
-            <button id="duGo" class="primary" type="button">Relever le défi</button>
-            <button id="duDecline" class="ghost-btn" type="button">Annuler</button>
-          </div>
+        <div class="mt-pane" data-pane="visual">
+          <p class="mt-who"><strong>Tu te reconnais si…</strong> tu te souviens des schémas, des couleurs, de l'endroit où une info se trouvait sur la page.</p>
+          <ul class="mt-list">
+            <li><strong>Une couleur par type d'info</strong> : par exemple bleu pour les définitions, rouge pour les dates, vert pour les exemples.</li>
+            <li><strong>Cartes mentales</strong> : le thème au centre, les idées en branches avec de petits dessins.</li>
+            <li><strong>Schémas et frises</strong> : même des dessins simples aident à voir comment les idées s'enchaînent.</li>
+            <li><strong>Palais de la mémoire</strong> : place chaque info dans une pièce de ta maison, puis refais le trajet dans ta tête.</li>
+            <li><strong>Images mentales</strong> : transforme un mot difficile en image drôle ou étonnante, elle restera mieux.</li>
+          </ul>
+          <div class="row"><button class="primary" data-go="revsheet" type="button">Faire une fiche en couleurs</button></div>
         </div>
 
-        <div id="duPlay" hidden>
-          <div class="rq-head"><span id="duCnt">Question 1 / 10</span><span id="duScore">0 juste</span></div>
-          <div class="rq-bar"><i id="duBar"></i></div>
-          <p id="duKind" class="rq-kind"></p>
-          <h2 id="duQ" class="rq-q"></h2>
-          <div id="duOpts" class="rq-opts"></div>
-          <div id="duFb" class="rq-fb" role="status" hidden></div>
-          <div class="row rq-actions">
-            <button id="duNext" class="primary" type="button" hidden>Suivante</button>
-            <button id="duQuit" class="ghost-btn" type="button">Abandonner</button>
-          </div>
+        <div class="mt-pane" data-pane="audio" hidden>
+          <p class="mt-who"><strong>Tu te reconnais si…</strong> tu retiens ce que tu entends, tu aimes qu'on t'explique, tu relis à voix haute.</p>
+          <ul class="mt-list">
+            <li><strong>Explique à voix haute</strong> comme si tu étais le prof : si tu bloques, tu viens de trouver ce qu'il faut revoir.</li>
+            <li><strong>Enregistre ta leçon</strong> avec ton téléphone et réécoute-la dans les transports.</li>
+            <li><strong>Révise à deux</strong> : posez-vous des questions à tour de rôle.</li>
+            <li><strong>Rimes, rythmes et acronymes</strong> à répéter à voix haute pour les listes à retenir.</li>
+            <li><strong>Lis tes fiches en parlant</strong> plutôt qu'en silence, puis redis-les sans regarder.</li>
+          </ul>
+          <div class="row"><button class="primary" data-go="flash" type="button">Réciter mes flashcards</button></div>
         </div>
 
-        <div id="duEnd" hidden>
-          <div class="rq-final">
-            <h2 id="duEndTitle"></h2>
-            <p id="duEndSub" class="sub"></p>
-          </div>
-          <div id="duVs" class="du-vs" hidden></div>
-          <div id="duShare" class="du-share" hidden>
-            <label class="select"><span id="duShareLab">Lien à envoyer</span><input id="duLink" type="text" readonly></label>
-            <div class="row rq-actions">
-              <button id="duCopy" class="primary" type="button">Copier le lien</button>
-              <button id="duSend" class="ghost-btn" type="button" hidden>Partager…</button>
-            </div>
-          </div>
-          <div id="duMiss" class="rq-miss"></div>
-          <div class="row rq-actions">
-            <button id="duBackBtn" class="ghost-btn" type="button">Nouveau duel</button>
-          </div>
-          <p id="duEndMsg" class="status" role="status"></p>
+        <div class="mt-pane" data-pane="move" hidden>
+          <p class="mt-who"><strong>Tu te reconnais si…</strong> tu retiens mieux en faisant, tu as du mal à rester assis, tu aimes manipuler.</p>
+          <ul class="mt-list">
+            <li><strong>Révise en marchant</strong> ou debout en récitant ta leçon.</li>
+            <li><strong>Refais un schéma de mémoire</strong>, sans modèle, puis compare avec la leçon.</li>
+            <li><strong>Trie des cartes en piles</strong> : « je sais » et « je ne sais pas encore », puis refais les piles difficiles.</li>
+            <li><strong>Associe un geste</strong> à chaque mot ou à chaque étape d'une méthode.</li>
+            <li><strong>Pratique pour de vrai</strong> : refais les exercices et les expériences plutôt que de seulement les relire.</li>
+            <li><strong>Bouge entre les séances</strong> : lève-toi à chaque pause.</li>
+          </ul>
+          <div class="row"><button class="primary" data-go="pomo" type="button">Lancer un Pomodoro</button><button class="ghost-btn" data-go="flash" type="button">Trier mes flashcards</button></div>
+        </div>
+
+        <div class="mt-pane" data-pane="write" hidden>
+          <p class="mt-who"><strong>Tu te reconnais si…</strong> tu retiens en lisant et en écrivant, tu aimes les listes et les résumés.</p>
+          <ul class="mt-list">
+            <li><strong>Reformule avec tes mots</strong> au lieu de recopier le cours.</li>
+            <li><strong>Résume en réduisant</strong> : une page, puis une demi-page, puis cinq lignes.</li>
+            <li><strong>Écris de mémoire</strong> tout ce que tu retiens, puis complète avec une autre couleur ce qui manque.</li>
+            <li><strong>Écris tes propres questions</strong> en marge, puis réponds-y le lendemain.</li>
+            <li><strong>Fais des listes et des tableaux</strong> pour comparer des notions proches.</li>
+          </ul>
+          <div class="row"><button class="primary" data-go="revsheet" type="button">Écrire une fiche</button><button class="ghost-btn" data-go="revquiz" type="button">Me tester avec un quiz</button></div>
+        </div>
+
+        <p class="gr-note mt-note"><strong>Bon à savoir :</strong> les recherches n'ont pas montré qu'on apprend mieux en se limitant à un seul « type ». Ce qui marche, c'est de combiner plusieurs façons, par exemple un schéma et l'expliquer à voix haute. Prends ta façon préférée comme point de départ, pas comme limite.</p>
+      </div>
+
+      <div class="card">
+        <h2>5 méthodes qui marchent pour tout le monde</h2>
+        <ol class="mt-steps">
+          <li><strong>Te tester</strong><span>Ferme ton cours et essaie de répondre : c'est bien plus efficace que relire. Le quiz et les flashcards de Clippo servent à ça.</span></li>
+          <li><strong>Espacer tes révisions</strong><span>Revois une notion le lendemain, puis trois jours plus tard, puis une semaine plus tard. Les flashcards de Clippo fonctionnent avec des boîtes et des dates de rappel.</span></li>
+          <li><strong>Expliquer simplement</strong><span>Explique la notion comme à un enfant de dix ans. Là où tu hésites, tu n'as pas encore bien compris.</span></li>
+          <li><strong>Mélanger les sujets</strong><span>Alterne les matières ou les types d'exercices dans une séance plutôt que d'en faire un seul pendant une heure.</span></li>
+          <li><strong>Associer image et mots</strong><span>Ajoute un petit schéma à chaque définition : deux chemins pour retrouver la même info.</span></li>
+        </ol>
+        <div class="mt-session">
+          <h3>Une séance de 25 minutes</h3>
+          <p><strong>5 min</strong> pour relire ta fiche · <strong>15 min</strong> pour te tester sans regarder · <strong>5 min</strong> pour corriger tes erreurs, puis 5 min de pause.</p>
+          <div class="row"><button class="primary" data-go="pomo" type="button">Lancer un Pomodoro</button><button class="ghost-btn" data-go="revquiz" type="button">Faire un quiz</button></div>
         </div>
       </div>
     </section>
