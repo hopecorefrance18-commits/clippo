@@ -31,6 +31,7 @@
       <button class="nav-tab active" data-tab="home" type="button">Accueil</button>
       <button class="nav-tab" data-tab="revsheet" type="button">Fiches</button>
       <button class="nav-tab" data-tab="revquiz" type="button">Quiz</button>
+      <button class="nav-tab" data-tab="duel" type="button">Duel de quiz</button>
       <button class="nav-tab" data-tab="flash" type="button">Flashcards</button>
       <button class="nav-tab" data-tab="tasks" type="button">Devoirs</button>
       <button class="nav-tab" data-tab="exams" type="button">Examens</button>
@@ -290,6 +291,91 @@
             <button id="rqBack" class="ghost-btn" type="button">Changer de réglages</button>
           </div>
           <p id="rqEndMsg" class="status" role="status"></p>
+        </div>
+      </div>
+    </section>
+
+    <section id="duel" class="panel">
+      <h1>Duel de quiz</h1>
+      <p class="sub">Défie un ami sur les mêmes questions. Tu joues, tu lui envoies le lien, il joue à son tour et vous comparez vos scores. Pas de compte : tout passe par le lien.</p>
+      <div class="card">
+        <div id="duSetup">
+          <div id="duTabs" class="chips">
+            <button class="chip active" data-v="new" type="button">Lancer un duel</button>
+            <button class="chip" data-v="join" type="button">Relever un défi</button>
+          </div>
+
+          <div id="duNew" class="du-pane">
+            <div class="rq-grid">
+              <label class="select"><span>Ma fiche</span><select id="duSel"></select></label>
+              <label class="select"><span>Ton pseudo</span><input id="duName" type="text" maxlength="20" placeholder="Ex : Léa" autocomplete="off"></label>
+              <div class="rq-field"><span class="rq-lab">Nombre de questions</span>
+                <div class="chips" id="duCount">
+                  <button class="chip" data-v="5" type="button">5</button>
+                  <button class="chip active" data-v="10" type="button">10</button>
+                  <button class="chip" data-v="15" type="button">15</button>
+                </div>
+              </div>
+            </div>
+            <p id="duInfo" class="rq-info"></p>
+            <div class="row rq-actions">
+              <button id="duStart" class="primary" type="button">Créer le duel</button>
+            </div>
+            <p class="gr-note">Le duel est un QCM tiré de ta fiche. Tu joues en premier, puis tu envoies le lien à ton adversaire : il verra tes questions et ton score à la fin de sa partie. En cas d'égalité, le plus rapide gagne.</p>
+          </div>
+
+          <div id="duJoin" class="du-pane" hidden>
+            <label class="select"><span>Lien ou code du duel reçu</span><input id="duCode" type="text" placeholder="Colle ici le lien de ton ami" autocomplete="off" spellcheck="false"></label>
+            <div class="row rq-actions">
+              <button id="duLoad" class="primary" type="button">Voir le défi</button>
+            </div>
+          </div>
+          <p id="duMsg" class="muted-p du-msg" role="status"></p>
+        </div>
+
+        <div id="duIntro" hidden>
+          <div class="rq-final">
+            <h2 id="duIntroTitle"></h2>
+            <p id="duIntroSub" class="sub"></p>
+          </div>
+          <label class="select"><span>Ton pseudo</span><input id="duName2" type="text" maxlength="20" placeholder="Ex : Tom" autocomplete="off"></label>
+          <div class="row rq-actions">
+            <button id="duGo" class="primary" type="button">Relever le défi</button>
+            <button id="duDecline" class="ghost-btn" type="button">Annuler</button>
+          </div>
+        </div>
+
+        <div id="duPlay" hidden>
+          <div class="rq-head"><span id="duCnt">Question 1 / 10</span><span id="duScore">0 juste</span></div>
+          <div class="rq-bar"><i id="duBar"></i></div>
+          <p id="duKind" class="rq-kind"></p>
+          <h2 id="duQ" class="rq-q"></h2>
+          <div id="duOpts" class="rq-opts"></div>
+          <div id="duFb" class="rq-fb" role="status" hidden></div>
+          <div class="row rq-actions">
+            <button id="duNext" class="primary" type="button" hidden>Suivante</button>
+            <button id="duQuit" class="ghost-btn" type="button">Abandonner</button>
+          </div>
+        </div>
+
+        <div id="duEnd" hidden>
+          <div class="rq-final">
+            <h2 id="duEndTitle"></h2>
+            <p id="duEndSub" class="sub"></p>
+          </div>
+          <div id="duVs" class="du-vs" hidden></div>
+          <div id="duShare" class="du-share" hidden>
+            <label class="select"><span id="duShareLab">Lien à envoyer</span><input id="duLink" type="text" readonly></label>
+            <div class="row rq-actions">
+              <button id="duCopy" class="primary" type="button">Copier le lien</button>
+              <button id="duSend" class="ghost-btn" type="button" hidden>Partager…</button>
+            </div>
+          </div>
+          <div id="duMiss" class="rq-miss"></div>
+          <div class="row rq-actions">
+            <button id="duBackBtn" class="ghost-btn" type="button">Nouveau duel</button>
+          </div>
+          <p id="duEndMsg" class="status" role="status"></p>
         </div>
       </div>
     </section>
