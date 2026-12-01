@@ -530,3 +530,19 @@ details.fc-add > summary ~ * { margin-top: 14px; }
   .gd-row { grid-template-columns: minmax(0, 1fr) auto 30px; }
   .gd-c { display: none; }
 }
+
+/* ---------- Duel de quiz ---------- */
+.du-pane { display: grid; gap: 16px; margin-top: 16px; }
+.du-pane[hidden] { display: none; }
+.du-msg { margin: 10px 0 0; min-height: 1.4em; }
+.du-msg.error { color: var(--red); font-weight: 600; }
+.du-vs { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.du-side { display: grid; gap: 4px; justify-items: center; text-align: center; padding: 18px 12px; border: 1.5px solid var(--line); border-radius: 6px; background: var(--card); }
+.du-side.win { border-color: var(--ink); box-shadow: 4px 4px 0 var(--hl); }
+.du-side h3 { margin: 0; font-size: 1.05rem; overflow-wrap: anywhere; }
+.du-pts { font: 400 clamp(1.8rem, 5vw, 2.6rem)/1.1 "Young Serif", Georgia, serif; }
+.du-side span { color: var(--ink-soft); font-weight: 600; }
+.du-share { display: grid; gap: 12px; }
+.du-share input { text-overflow: ellipsis; }
+@media (max-width: 420px) { .du-vs { grid-template-columns: 1fr; } }
+.du-share[hidden], .du-vs[hidden] { display: none; }
