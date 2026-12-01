@@ -531,18 +531,22 @@ details.fc-add > summary ~ * { margin-top: 14px; }
   .gd-c { display: none; }
 }
 
-/* ---------- Duel de quiz ---------- */
-.du-pane { display: grid; gap: 16px; margin-top: 16px; }
-.du-pane[hidden] { display: none; }
-.du-msg { margin: 10px 0 0; min-height: 1.4em; }
-.du-msg.error { color: var(--red); font-weight: 600; }
-.du-vs { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
-.du-side { display: grid; gap: 4px; justify-items: center; text-align: center; padding: 18px 12px; border: 1.5px solid var(--line); border-radius: 6px; background: var(--card); }
-.du-side.win { border-color: var(--ink); box-shadow: 4px 4px 0 var(--hl); }
-.du-side h3 { margin: 0; font-size: 1.05rem; overflow-wrap: anywhere; }
-.du-pts { font: 400 clamp(1.8rem, 5vw, 2.6rem)/1.1 "Young Serif", Georgia, serif; }
-.du-side span { color: var(--ink-soft); font-weight: 600; }
-.du-share { display: grid; gap: 12px; }
-.du-share input { text-overflow: ellipsis; }
-@media (max-width: 420px) { .du-vs { grid-template-columns: 1fr; } }
-.du-share[hidden], .du-vs[hidden] { display: none; }
+/* ---------- Méthodes pour mémoriser ---------- */
+.mt-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px; margin-top: 8px; }
+.mt-box { display: grid; gap: 8px; align-content: start; padding: 16px; border: 1.5px solid var(--line); border-radius: 6px; background: var(--card); }
+.mt-box h3 { margin: 0; font-size: 1.1rem; color: var(--blue); }
+.mt-box p { margin: 0; }
+.mt-tip { padding: 10px 12px; border-left: 4px solid var(--hl); background: var(--line-soft); font-size: .92rem; }
+.mt-pane { display: grid; gap: 14px; margin-top: 16px; padding: 18px; border: 1.5px solid var(--ink); border-radius: 6px; background: var(--card); box-shadow: 4px 4px 0 var(--hl); }
+.mt-pane[hidden] { display: none; }
+.mt-who { margin: 0; }
+.mt-list { display: grid; gap: 10px; margin: 0; padding-left: 22px; }
+.mt-list li { overflow-wrap: anywhere; }
+.mt-note { margin: 16px 0 0; }
+.mt-steps { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; counter-reset: mt; }
+.mt-steps li { position: relative; display: grid; gap: 2px; padding: 12px 14px 12px 56px; border: 1px solid var(--line); border-radius: 6px; counter-increment: mt; }
+.mt-steps li::before { content: counter(mt); position: absolute; left: 14px; top: 12px; display: grid; place-items: center; width: 30px; height: 30px; border: 1.5px solid var(--ink); border-radius: 50%; background: var(--hl); font-weight: 800; }
+.mt-steps span { color: var(--ink-soft); }
+.mt-session { display: grid; gap: 8px; margin-top: 18px; padding: 16px; border: 1.5px solid var(--line); border-radius: 6px; }
+.mt-session h3 { margin: 0; }
+.mt-session p { margin: 0; }
